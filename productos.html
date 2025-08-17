@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Tienda Virtual de Assets (v4)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin:2rem }
+    .controls { margin-bottom:1.5rem }
+    select, button { margin-right:0.5rem; padding:0.4rem }
+    #product-container {
+      display:grid;
+      grid-template-columns:repeat(auto-fill,minmax(220px,1fr));
+      gap:1rem;
+    }
+    .product-card {
+      border:1px solid #ccc;
+      padding:0.5rem;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+    }
+    .product-card h3 {
+      font-size:1rem; margin:0.5rem 0; text-align:center;
+    }
+    .thumbnails {
+      display:flex; gap:0.5rem; overflow-x:auto; margin-bottom:0.5rem;
+    }
+    .thumbnails img {
+      width:60px; height:60px; object-fit:cover;
+      cursor:pointer; border:1px solid #aaa;
+    }
+    .main-image {
+      width:100%; height:150px; object-fit:contain;
+      margin-bottom:0.5rem; border:1px solid #aaa;
+    }
+    .description {
+      font-size:0.9rem; text-align:left; white-space:pre-wrap;
+      max-height:100px; overflow:auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>Tienda Virtual de Assets (v4)</h1>
+
+  <div class="controls">
+    <label>Sitio:</label>
+    <select id="site-select">
+      <option value="elpatron">El Patron</option>
+      <option value="touche">Touché</option>
+    </select>
+
+    <button id="btn-load-cats">Cargar Categorías</button>
+
+    <label>Categoría:</label>
+    <select id="category-select" disabled>
+      <option>-- primero carga categorías --</option>
+    </select>
+
+    <button id="btn-load-products" disabled>Mostrar Productos</button>
+  </div>
+
+  <div id="product-container"></div>
+
+  <script>
+    const apiBase = 'http://localhost:8000/api';
+
+    const siteSelect       = document.getElementById('site-select');
+    const btnLoadCats      = document.getElementById('btn-load-cats');
+    const categorySelect   = document.getElementById('category-select');
+    const btnLoadProducts  = document.getElementById('btn-load-products');
+    const productContainer = document.getElementById('product-container');
+
+    // 1) cargar categorías
+    btnLoadCats.addEventListener('click', async () => {
+      const site = siteSelect.value;
+      categorySelect.innerHTML = '';
+      categorySelect.disabled = true;
+      btnLoadProducts.disabled = true;
+      productContainer.innerHTML = '';
+      try {
+        const res = await fetch(`${apiBase}/${site}/categories`);
+        if (!res.ok) throw new Error(await res.text());
+        const cats = await res.json();
+        cats.forEach(c => {
+          const o = document.createElement('option');
+          o.value = c.nombre;
+          o.textContent = c.nombre;
+          categorySelect.appendChild(o);
+        });
+        categorySelect.disabled = false;
+        btnLoadProducts.disabled = false;
+      } catch (err) {
+        alert('Error cargando categorías: ' + err.message);
+      }
+    });
+
+    // 2) mostrar productos SIN volver a scrapear
+    btnLoadProducts.addEventListener('click', async () => {
+      const site = siteSelect.value;
+      const category = categorySelect.value;
+      productContainer.innerHTML = '';
+      if (!category) return;
+      const encCat = encodeURIComponent(category);
+
+      try {
+        // obtengo listado de carpetas y archivos
+        const res = await fetch(`${apiBase}/${site}/assets/${encCat}`);
+        if (!res.ok) throw new Error(await res.text());
+        const { productos } = await res.json();
+
+        for (let prod of productos) {
+          const card = document.createElement('div');
+          card.className = 'product-card';
+
+          // título
+          const h3 = document.createElement('h3');
+          h3.textContent = prod.producto;
+          card.appendChild(h3);
+
+          // main image & thumbs container
+          const mainImg = document.createElement('img');
+          mainImg.className = 'main-image';
+          card.appendChild(mainImg);
+
+          const thumbs = document.createElement('div');
+          thumbs.className = 'thumbnails';
+          card.appendChild(thumbs);
+
+          // descripción
+          const descDiv = document.createElement('div');
+          descDiv.className = 'description';
+          card.appendChild(descDiv);
+
+          // recorremos archivos que devuelve la API
+          prod.archivos.forEach(path => {
+            if (/\.(jpe?g|png|webp)$/i.test(path)) {
+              // es imagen
+              const thumb = document.createElement('img');
+              thumb.src = `http://localhost:8000${path}`;
+              thumb.addEventListener('click', () => {
+                mainImg.src = thumb.src;
+              });
+              thumbs.appendChild(thumb);
+              // si es la primera, la ponemos de main
+              if (!mainImg.src) mainImg.src = thumb.src;
+            }
+            if (/descripcion\.txt$/i.test(path)) {
+              // es descripción
+              fetch(`http://localhost:8000${path}`)
+                .then(r => r.text())
+                .then(txt => { descDiv.textContent = txt; })
+                .catch(() => { descDiv.textContent = ''; });
+            }
+          });
+
+          productContainer.appendChild(card);
+        }
+      } catch (err) {
+        alert('Error mostrando productos: ' + err.message);
+      }
+    });
+  </script>
+</body>
+</html>

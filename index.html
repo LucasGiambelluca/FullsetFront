@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Scrapper Web - Frontend de Pruebas</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 2rem;
+    }
+    button {
+      margin: 0.2rem;
+      padding: 0.4rem 0.8rem;
+    }
+    select {
+      margin-right: 1rem;
+    }
+    #categories-list li {
+      margin: 0.5rem 0;
+    }
+    .assets-list {
+      margin-left: 1.5rem;
+      font-size: 0.9rem;
+    }
+    .status {
+      color: green;
+      margin-left: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Scrapper Web - Frontend de Pruebas</h1>
+
+  <div>
+    <label for="site-select">Seleccione sitio:</label>
+    <select id="site-select">
+      <option value="elpatron">El Patron</option>
+      <option value="touche">Touché</option>
+    </select>
+    <button id="btn-scrape-all">🧹 Scrapear todo</button>
+    <button id="btn-load-cats">📂 Cargar categorías</button>
+  </div>
+
+  <ul id="categories-list"></ul>
+
+  <script>
+    const apiBase = 'http://localhost:8000/api';
+
+    document
+      .getElementById('btn-scrape-all')
+      .addEventListener('click', async () => {
+        const site = document.getElementById('site-select').value;
+        try {
+          const res = await fetch(`${apiBase}/${site}/scrape`, {
+            method: 'POST'
+          });
+          const data = await res.json();
+          alert(`Scrape completo: ${data.count} productos guardados en ${data.csv}`);
+        } catch (err) {
+          alert('Error al scrapear: ' + err);
+        }
+      });
+
+    document
+      .getElementById('btn-load-cats')
+      .addEventListener('click', async () => {
+        const site = document.getElementById('site-select').value;
+        const list = document.getElementById('categories-list');
+        list.innerHTML = '';
+        try {
+          const res = await fetch(`${apiBase}/${site}/categories`);
+          if (!res.ok) throw new Error(await res.text());
+          const cats = await res.json();
+          cats.forEach(cat => {
+            const li = document.createElement('li');
+            li.textContent = cat.nombre;
+            const btn = document.createElement('button');
+            btn.textContent = '📥 Descargar assets';
+            btn.addEventListener('click', () => downloadAssets(site, cat.nombre, li));
+            li.appendChild(btn);
+            list.appendChild(li);
+          });
+        } catch (err) {
+          alert('Error al cargar categorías: ' + err);
+        }
+      });
+
+    async function downloadAssets(site, categoryName, liElem) {
+      const encodedCat = encodeURIComponent(categoryName);
+      // Limpia mensajes previos
+      let status = liElem.querySelector('.status');
+      if (status) status.remove();
+      let assetsList = liElem.querySelector('.assets-list');
+      if (assetsList) assetsList.remove();
+
+      // 1) POST para descargar assets
+      try {
+        const resPost = await fetch(`${apiBase}/${site}/assets/${encodedCat}`, {
+          method: 'POST'
+        });
+        if (!resPost.ok) throw new Error(await resPost.text());
+        // 2) GET para listar assets descargados
+        const resGet = await fetch(`${apiBase}/${site}/assets/${encodedCat}`);
+        if (!resGet.ok) throw new Error(await resGet.text());
+        const data = await resGet.json();
+        status = document.createElement('span');
+        status.className = 'status';
+        status.textContent = '✅ OK';
+        liElem.appendChild(status);
+
+        assetsList = document.createElement('ul');
+        assetsList.className = 'assets-list';
+        data.productos.forEach(prod => {
+          const pli = document.createElement('li');
+          const title = document.createElement('strong');
+          title.textContent = prod.producto;
+          pli.appendChild(title);
+          const fileUl = document.createElement('ul');
+          prod.archivos.forEach(url => {
+            const fileLi = document.createElement('li');
+            const a = document.createElement('a');
+            a.href = url;
+            a.textContent = url.split('/').pop();
+            a.target = '_blank';
+            fileLi.appendChild(a);
+            fileUl.appendChild(fileLi);
+          });
+          pli.appendChild(fileUl);
+          assetsList.appendChild(pli);
+        });
+        liElem.appendChild(assetsList);
+      } catch (err) {
+        status = document.createElement('span');
+        status.className = 'status';
+        status.style.color = 'red';
+        status.textContent = '❌ ' + err.message;
+        liElem.appendChild(status);
+      }
+    }
+  </script>
+</body>
+</html>
