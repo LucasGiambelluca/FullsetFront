@@ -1,6 +1,6 @@
 // src/pages/ProductPage.jsx
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useLocation } from 'react-router-dom';
 import {
   Row, Col, Typography, Button, Space, message,
   Skeleton, Empty, Dropdown
@@ -14,7 +14,7 @@ import Header from '../components/Header'
 
 const { Title, Paragraph, Text } = Typography;
 
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = 'https://fullset.store/api';
 const API_HOST = API_BASE.replace(/\/api$/, '');
 
 // ---------- helpers ----------
@@ -82,6 +82,13 @@ function PromoSlider() {
 
 export default function ProductPage() {
   const { site, id } = useParams();
+  const { pathname } = useLocation();
+
+  // URL pública de este producto
+  const productUrl = useMemo(() => {
+    const origin = window.location.origin;
+    return `${origin}${pathname}`;
+  }, [pathname]);
 
   // Header data
   const [categories, setCategories] = useState([]);
@@ -142,7 +149,12 @@ export default function ProductPage() {
   const openWhatsApp = () => {
     if (!prod) return;
     const base = 'https://wa.me/5492914717200';
-    const text = `Vengo desde www.fullset.com.ar.\nQuiero mas Info del producto:\nNombre: ${prod.name}\nSKU: ${prod.sku}`;
+    const text =
+      `Vengo desde www.fullset.com.ar.\n` +
+      `Quiero mas Info del producto:\n` +
+      `Nombre: ${prod.name}\n` +
+      `SKU: ${prod.sku}\n` +
+      `Link: ${productUrl}`;
     window.open(`${base}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
@@ -151,31 +163,8 @@ export default function ProductPage() {
       {/* SLIDER DE ENVÍOS (más elementos) */}
       <PromoSlider />
 
-      {/* HEADER GLOBAL (reemplaza todo el header anterior) */}
+      {/* HEADER GLOBAL */}
       <Header />
-
-      {/* (Opcional) Barra de navegación bajo el header.
-          Si tu Header.jsx ya incluye navegación, podés eliminar este bloque completo. */}
-     {/*  <div style={{ background:'#0C0C0C' }}>
-        <div
-          style={{
-            maxWidth:1200, margin:'0 auto', padding:'8px 16px',
-            display:'flex', alignItems:'center', gap:24, justifyContent:'center'
-          }}
-        >
-          <Link to="/" style={{ color:'#fff', textDecoration:'none', fontWeight:700, letterSpacing:.4 }}>
-            INICIO
-          </Link>
-          <Dropdown menu={{ items: categoryItems }} trigger={['hover']} placement="bottom">
-            <Button type="text" style={{ color:'#fff', fontWeight:700, letterSpacing:.4 }}>
-              PRODUCTOS <DownOutlined style={{ fontSize:12, marginLeft:6 }} />
-            </Button>
-          </Dropdown>
-          <a href="#contacto" style={{ color:'#fff', textDecoration:'none', fontWeight:700, letterSpacing:.4 }}>
-            CONTACTO
-          </a>
-        </div>
-      </div> */}
 
       {/* CONTENIDO */}
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 16px 40px' }}>
@@ -185,7 +174,7 @@ export default function ProductPage() {
           <Empty description="Producto no disponible" />
         ) : (
           <Row gutter={[24, 24]}>
-            {/* Columna izquierda: Imagen principal + rail de miniaturas */}
+            {/* Columna izquierda */}
             <Col xs={24} md={12}>
               <div className="media-wrap" style={{ display:'grid', gridTemplateColumns:'1fr auto', gap:8, alignItems:'start' }}>
                 <style>{`
@@ -268,7 +257,7 @@ export default function ProductPage() {
               </div>
             </Col>
 
-            {/* Columna derecha: Título + Descripción + CTA */}
+            {/* Columna derecha */}
             <Col xs={24} md={12}>
               <Title
                 level={2}
@@ -374,7 +363,7 @@ export default function ProductPage() {
 
       {/* Footer */}
       <div id="contacto" style={{ textAlign:'center', padding:'12px 16px', color:'#444' }}>
-        <small>Bahía Blanca · WhatsApp: 291-429-5884</small>
+        <small>Bahía Blanca · WhatsApp:291 471-7200</small>
       </div>
       <ShopFooter/>
     </div>

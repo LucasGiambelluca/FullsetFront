@@ -23,7 +23,7 @@ import {
   PictureOutlined,
 } from "@ant-design/icons";
 
-const API_BASE = "http://localhost:8000/api";
+const API_BASE = "https://fullset.store/api";
 const API_HOST = API_BASE.replace(/\/api$/, "");
 const BANNERS_UPLOAD_ENDPOINT = `${API_BASE}/banners/upload`;
 

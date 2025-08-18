@@ -149,7 +149,7 @@ export default function Login() {
   const navigate = useNavigate()
 
   const onFinish = ({ username, password }) => {
-    if (username === 'admin' && password === 'admin') {
+    if (username === 'admin' && password === 'fullset2025@') {
       localStorage.setItem('token', 'dummy-token')
       navigate('/admin', { replace: true })
     } else {

@@ -25,7 +25,7 @@ import {
 const { Title, Text } = Typography;
 const { Option } = Select;
 
-const API_BASE = 'http://localhost:8000';
+const API_BASE = 'https://fullset.store';
 
 // ===== Paleta coherente con tu UI =====
 const UI = {

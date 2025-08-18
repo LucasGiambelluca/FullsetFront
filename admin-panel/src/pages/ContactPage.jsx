@@ -10,7 +10,7 @@ import Header from "../components/Header";
 const { Content } = Layout;
 const { Title, Paragraph } = Typography;
 
-const API_BASE = "http://localhost:8000/api";
+const API_BASE = "https://fullset.store/api";
 
 export default function ContactPage() {
   const [loading, setLoading] = useState(false);

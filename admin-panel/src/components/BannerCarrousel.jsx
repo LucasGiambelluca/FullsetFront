@@ -3,7 +3,7 @@ import { Carousel, Spin, Typography } from "antd";
 
 const { Text } = Typography;
 
-const API_BASE = "http://localhost:8000/api";
+const API_BASE = "https://fullset.store/api";
 const API_HOST = API_BASE.replace(/\/api$/, "");
 
 // Normaliza rutas a URL servibles por /assets

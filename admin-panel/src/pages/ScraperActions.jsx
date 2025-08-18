@@ -51,7 +51,7 @@ const btnStyle = (variant) => ({
 // ================================================================
 
 const ScraperFrontend = () => {
-  const apiBase = 'http://localhost:8000/api';
+  const apiBase = 'https://fullset.store/api';
   const [site, setSite] = useState('elpatron');
   const [categories, setCategories] = useState([]);
   const [loadingCats, setLoadingCats] = useState(false);

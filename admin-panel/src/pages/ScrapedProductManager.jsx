@@ -3,13 +3,12 @@ import React, { useState, useEffect, useMemo } from 'react';
 
 const AVAILABLE_SITES = [
   { label: 'El Patrón', value: 'elpatron' },
-  { label: 'Touche',   value: 'touche' },
+  { label: 'Touche',    value: 'touche' },
 ];
 
-// Ajusta esta URL si tu FastAPI corre en otro host/puerto
-const API_BASE = 'http://localhost:8000';
+const API_BASE = 'https://fullset.store';
 
-// ===== Paleta y helpers de estilo (alineado al resto del front) =====
+// ===== Paleta y helpers de estilo =====
 const UI = {
   bgPage: '#eef2f9',
   cardBg: '#ffffff',
@@ -19,10 +18,11 @@ const UI = {
   rowAlt: '#f6f8ff',
   rowHover: '#ecf3ff',
 
-  // Botones pastel/espaciales
-  publish: { bg: '#9CD67A', text: '#0f2a12', hover: '#8CC96A', border: '#8BC34A' }, // verde manzana
-  edit:    { bg: '#2C3E66', text: '#d6e4ff', hover: '#24405f', border: '#003366' }, // azul marino
-  neutral: { bg: '#e8eef7', text: '#0f172a', hover: '#dde7f5', border: '#c7d2fe' }, // gris-azulado
+  publish: { bg: '#9CD67A', text: '#0f2a12', hover: '#8CC96A', border: '#8BC34A' },
+  edit:    { bg: '#2C3E66', text: '#d6e4ff', hover: '#24405f', border: '#003366' },
+  neutral: { bg: '#e8eef7', text: '#0f172a', hover: '#dde7f5', border: '#c7d2fe' },
+  danger:  { bg: '#ffe4e6', text: '#7f1d1d', hover: '#ffd5d9', border: '#fecdd3' },
+  ok:      { bg: '#dcfce7', text: '#065f46', hover: '#bbf7d0', border: '#86efac' },
 };
 
 const btnStyle = (variant) => ({
@@ -34,14 +34,21 @@ const btnStyle = (variant) => ({
   padding: '6px 12px',
   boxShadow: '0 6px 18px rgba(17, 24, 39, 0.08)',
   cursor: 'pointer',
+  transition: 'background .15s ease',
 });
 
-const SmallButton = ({ variant='neutral', style={}, ...props }) => (
+const SmallButton = ({ variant='neutral', style={}, disabled=false, ...props }) => (
   <button
     {...props}
-    style={{ ...btnStyle(variant), ...style }}
-    onMouseOver={(e)=>{ e.currentTarget.style.background = UI[variant].hover; }}
-    onMouseOut ={(e)=>{ e.currentTarget.style.background = UI[variant].bg;   }}
+    disabled={disabled}
+    style={{
+      ...btnStyle(variant),
+      ...style,
+      opacity: disabled ? 0.6 : 1,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+    }}
+    onMouseOver={(e)=>{ if (!disabled) e.currentTarget.style.background = UI[variant].hover; }}
+    onMouseOut ={(e)=>{ if (!disabled) e.currentTarget.style.background = UI[variant].bg;   }}
   />
 );
 
@@ -52,13 +59,24 @@ const ScrapedProductsManager = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
   const [modal, setModal] = useState({ open: false, product: null, mode: 'view' });
   const [editData, setEditData] = useState({});
+
+  // Nuevo: modal de confirmación de publicación
+  const [publishModal, setPublishModal] = useState({
+    open: false,
+    product: null,
+    loading: false,
+    error: null,
+    ok: null, // mensaje rápido de éxito
+  });
 
   useEffect(() => {
     loadProducts();
     setModal({ open: false, product: null, mode: 'view' });
     setEditData({});
+    setPublishModal({ open: false, product: null, loading: false, error: null, ok: null });
   }, [site]);
 
   const loadProducts = async () => {
@@ -104,29 +122,49 @@ const ScrapedProductsManager = () => {
     closeModal();
   };
 
-  const publish = async scrapeId => {
-    if (!window.confirm('¿Confirmas que quieres publicar este producto?')) return;
+  // ===== Publicación con popup (sin refrescar lista) =====
+  const askPublish = (product) => {
+    setPublishModal({ open: true, product, loading: false, error: null, ok: null });
+  };
+
+  const confirmPublish = async () => {
+    const prod = publishModal.product;
+    if (!prod) return;
+
+    setPublishModal(pm => ({ ...pm, loading: true, error: null, ok: null }));
     try {
-      const res = await fetch(
-        `${API_BASE}/api/${site}/catalog/publish/${scrapeId}`,
-        { method: 'POST' }
+      const res = await fetch(`${API_BASE}/api/${site}/catalog/publish/${prod.id}`, { method: 'POST' });
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      // Update optimista: marcamos el item como publicado localmente (sin refetch)
+      setProducts(prev =>
+        prev.map(p =>
+          p.id === prod.id
+            ? { ...p, _publishedAt: new Date().toISOString() }
+            : p
+        )
       );
-      if (!res.ok) throw new Error();
-      alert('Publicado con éxito');
-      loadProducts();
-    } catch {
-      alert('Error al publicar');
+      setPublishModal(pm => ({ ...pm, loading: false, ok: 'Publicado con éxito.' }));
+      // cerrar automático después de un toque
+      setTimeout(() => {
+        setPublishModal({ open: false, product: null, loading: false, error: null, ok: null });
+      }, 900);
+    } catch (e) {
+      setPublishModal(pm => ({ ...pm, loading: false, error: 'No se pudo publicar. Probá otra vez.' }));
     }
+  };
+
+  const cancelPublish = () => {
+    setPublishModal({ open: false, product: null, loading: false, error: null, ok: null });
   };
 
   // Convierte ruta local Windows a URL absoluta en el backend
   const getAssetUrl = (localPath) => {
-    let p = localPath.replace(/\\/g, '/');
+    let p = (localPath || '').replace(/\\/g, '/');
     if (p.startsWith('product_assets/')) p = p.slice('product_assets/'.length);
     return `${API_BASE}/assets/${p}`;
   };
 
-  // ===== estilos memorizados (evitar re-renders costosos) =====
+  // ===== estilos memorizados =====
   const styles = useMemo(() => ({
     wrapper: { padding: 24, background: UI.bgPage },
     card: {
@@ -151,8 +189,6 @@ const ScrapedProductsManager = () => {
     },
     th: { background: '#e6eeff', color: '#1f2a44', fontWeight: 700, border: `1px solid ${UI.cardBorder}`, padding: 10, textAlign: 'left', whiteSpace: 'nowrap' },
     td: { border: `1px solid ${UI.cardBorder}`, padding: 10, verticalAlign: 'top' },
-    trAlt: { background: UI.rowAlt },
-    trHover: { background: UI.rowHover },
     // Modal glass
     mask: {
       position: 'fixed', inset: 0,
@@ -182,6 +218,16 @@ const ScrapedProductsManager = () => {
       border: '1px solid rgba(255,255,255,0.12)',
       fontWeight: 700,
     },
+    badge: {
+      display: 'inline-block',
+      fontSize: 12,
+      padding: '2px 8px',
+      borderRadius: 999,
+      background: UI.ok.bg,
+      color: UI.ok.text,
+      border: `1px solid ${UI.ok.border}`,
+      marginLeft: 8,
+    },
     input: {
       width: '100%', marginBottom: 10, padding: '8px 10px',
       borderRadius: 10, border: `1px solid ${UI.cardBorder}`
@@ -194,7 +240,6 @@ const ScrapedProductsManager = () => {
 
   return (
     <div style={styles.wrapper}>
-      {/* estilos locales de filas hover/alternas */}
       <style>
         {`
           .spm-table tbody tr:nth-child(odd) { background: ${UI.rowAlt}; }
@@ -246,17 +291,27 @@ const ScrapedProductsManager = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p, idx) => (
+                  {products.map((p) => (
                     <tr key={p.id}>
                       <td style={styles.td}>{p.id}</td>
                       <td style={styles.td}>{p.sku}</td>
                       <td style={styles.td}>{p.category}</td>
-                      <td style={styles.td}>{p.data.nombre}</td>
+                      <td style={styles.td}>
+                        {p.data?.nombre}
+                        {p._publishedAt && <span style={styles.badge}>Publicado</span>}
+                      </td>
                       <td style={styles.td}>
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <SmallButton variant="neutral" onClick={() => openModal(p, 'view')}>Ver</SmallButton>
                           <SmallButton variant="edit" onClick={() => openModal(p, 'edit')}>Editar</SmallButton>
-                          <SmallButton variant="publish" onClick={() => publish(p.id)}>Publicar</SmallButton>
+                          <SmallButton
+                            variant="publish"
+                            onClick={() => askPublish(p)}
+                            disabled={!!p._publishedAt}
+                            title={p._publishedAt ? 'Ya publicado' : 'Publicar'}
+                          >
+                            {p._publishedAt ? 'Publicado' : 'Publicar'}
+                          </SmallButton>
                         </div>
                       </td>
                     </tr>
@@ -268,7 +323,7 @@ const ScrapedProductsManager = () => {
         )}
       </div>
 
-      {/* Modal de vista / edición — efecto glass */}
+      {/* Modal de vista / edición */}
       {modal.open && (
         <div style={styles.mask} onClick={(e)=>{ if (e.target === e.currentTarget) closeModal(); }}>
           <div style={styles.modal}>
@@ -328,6 +383,44 @@ const ScrapedProductsManager = () => {
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal de confirmación de publicación */}
+      {publishModal.open && (
+        <div style={styles.mask} onClick={(e)=>{ if (e.target === e.currentTarget) cancelPublish(); }}>
+          <div style={styles.modal}>
+            <div style={styles.modalHeader}>Confirmar publicación</div>
+            <p style={{ marginTop: 0 }}>
+              Vas a publicar: <strong>{publishModal.product?.data?.nombre}</strong>
+            </p>
+            {publishModal.error && (
+              <div style={{ ...btnStyle('danger'), display: 'inline-block', padding: '8px 12px', marginBottom: 12 }}>
+                {publishModal.error}
+              </div>
+            )}
+            {publishModal.ok && (
+              <div style={{ ...btnStyle('ok'), display: 'inline-block', padding: '8px 12px', marginBottom: 12 }}>
+                {publishModal.ok}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <SmallButton
+                variant="publish"
+                onClick={confirmPublish}
+                disabled={publishModal.loading}
+              >
+                {publishModal.loading ? 'Publicando…' : 'Confirmar'}
+              </SmallButton>
+              <SmallButton
+                variant="neutral"
+                onClick={cancelPublish}
+                disabled={publishModal.loading}
+              >
+                Cancelar
+              </SmallButton>
+            </div>
           </div>
         </div>
       )}

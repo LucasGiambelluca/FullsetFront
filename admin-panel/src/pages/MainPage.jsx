@@ -8,7 +8,7 @@ import BannerCarousel from "../components/BannerCarrousel";
 const { Content } = Layout;
 const { Title } = Typography;
 
-const API_BASE = "http://localhost:8000/api";
+const API_BASE = "https://fullset.store/api";
 const API_HOST = API_BASE.replace(/\/api$/, "");
 const SITES = ["elpatron", "touche", "manual"];
 
