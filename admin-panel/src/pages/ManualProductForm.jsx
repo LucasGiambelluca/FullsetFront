@@ -25,7 +25,7 @@ import {
 const { Title, Text } = Typography;
 const { Option } = Select;
 
-const API_BASE = 'https://fullset.store';
+import { API_BASE } from '../config';
 
 // ===== Paleta coherente con tu UI =====
 const UI = {
@@ -34,7 +34,6 @@ const UI = {
   cardText: '#1e293b',
   cardSubtle: '#475569',
   cardBorder: '#c7d2fe',
-  // Botones pastel
   publish: { bg: '#9CD67A', text: '#0f2a12', hover: '#8CC96A', border: '#8BC34A' },
   neutral: { bg: '#e8eef7', text: '#0f172a', hover: '#dde7f5', border: '#c7d2fe' },
   edit:    { bg: '#2C3E66', text: '#d6e4ff', hover: '#24405f', border: '#003366' },
@@ -128,14 +127,13 @@ export default function ManualProductCreator({ onCreated }) {
   const fileInputImgRef = useRef(null);
   const fileInputVidRef = useRef(null);
 
-  const [imagesUrls, setImagesUrls] = useState([]); // string[]
-  const [videosUrls, setVideosUrls] = useState([]); // string[]
-
-  const [imageFiles, setImageFiles] = useState([]); // File[]
-  const [videoFiles, setVideoFiles] = useState([]); // File[]
+  const [imagesUrls, setImagesUrls] = useState([]); 
+  const [videosUrls, setVideosUrls] = useState([]); 
+  const [imageFiles, setImageFiles] = useState([]); 
+  const [videoFiles, setVideoFiles] = useState([]); 
 
   const [submitting, setSubmitting] = useState(false);
-  const [urlModal, setUrlModal] = useState({ open: false, type: 'image' }); // 'image' | 'video'
+  const [urlModal, setUrlModal] = useState({ open: false, type: 'image' });
   const [tempUrl, setTempUrl] = useState('');
 
   const cardStyle = useMemo(() => ({
@@ -145,13 +143,13 @@ export default function ManualProductCreator({ onCreated }) {
     boxShadow: '0 10px 30px rgba(2, 6, 23, 0.08)',
   }), []);
 
-  // Cargar categorías (proveedor 'manual')
+  // Cargar categorías (todas de la BD)
   const loadCategories = async () => {
     setLoadingCats(true);
     try {
-      const res = await fetch(`${API_BASE}/api/manual/categories`);
+      const res = await fetch(`${API_BASE}/categories`);
       if (!res.ok) throw new Error('No se pudieron cargar categorías');
-      const data = await res.json(); // [{id, name, url}]
+      const data = await res.json(); // [{id, provider, name, url}]
       setCategories(data || []);
     } catch (e) {
       message.error(e.message || 'Error cargando categorías');
@@ -163,7 +161,7 @@ export default function ManualProductCreator({ onCreated }) {
 
   useEffect(() => { loadCategories(); }, []);
 
-  // Agregar URL via modal
+  // Modal para agregar URL
   const openUrlModal = (type) => {
     setTempUrl('');
     setUrlModal({ open: true, type });
@@ -191,10 +189,10 @@ export default function ManualProductCreator({ onCreated }) {
     e.target.value = '';
   };
 
-  // Helpers de preview local
+  // Helpers de preview
   const fileToURL = (file) => URL.createObjectURL(file);
 
-  // Eliminar items
+  // Eliminar
   const removeImageUrl = (url) => setImagesUrls(prev => prev.filter(u => u !== url));
   const removeVideoUrl = (url) => setVideosUrls(prev => prev.filter(u => u !== url));
   const removeImageFile = (idx) => setImageFiles(prev => prev.filter((_, i) => i !== idx));
@@ -202,7 +200,6 @@ export default function ManualProductCreator({ onCreated }) {
 
   // Submit
   const onFinish = async (values) => {
-    // Validación de categoría
     const hasId = values.category_id !== undefined && `${values.category_id}`.trim() !== '';
     const hasName = (values.category_name || '').trim() !== '';
     if (!hasId && !hasName) {
@@ -210,7 +207,6 @@ export default function ManualProductCreator({ onCreated }) {
       return;
     }
 
-    // Construir payload para POST /api/manual/catalog
     const payload = {
       name: (values.name || '').trim(),
       sku: (values.sku || '').trim() || undefined,
@@ -219,15 +215,14 @@ export default function ManualProductCreator({ onCreated }) {
       category_name: hasName ? values.category_name.trim() : undefined,
       other_data: {
         descripcion: values.descripcion || '',
-        images: imagesUrls, // URLs (los archivos se suben luego)
+        images: imagesUrls,
         videos: videosUrls,
       },
     };
 
     setSubmitting(true);
     try {
-      // 1) Crear producto manual
-      const res = await fetch(`${API_BASE}/api/manual/catalog`, {
+      const res = await fetch(`${API_BASE}/manual/catalog`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -238,12 +233,11 @@ export default function ManualProductCreator({ onCreated }) {
       }
       const data = await res.json();
 
-      // 2) Si hay archivos locales, subir a /api/manual/catalog/{id}/assets
       const allFiles = [...imageFiles, ...videoFiles];
       if (allFiles.length) {
         const fd = new FormData();
         for (const f of allFiles) fd.append('files', f);
-        const up = await fetch(`${API_BASE}/api/manual/catalog/${data.id}/assets`, {
+        const up = await fetch(`${API_BASE}/manual/catalog/${data.id}/assets`, {
           method: 'POST',
           body: fd,
         });
@@ -256,10 +250,8 @@ export default function ManualProductCreator({ onCreated }) {
       message.success(`Producto creado: ${data.name} (SKU ${data.sku})`);
       onCreated?.(data);
 
-      // Si se creó una categoría nueva por nombre, refrescamos el selector
       if (!hasId && hasName) loadCategories();
 
-      // Reset
       form.resetFields();
       setCatMode('select');
       setImagesUrls([]);
@@ -312,15 +304,26 @@ export default function ManualProductCreator({ onCreated }) {
             name="status"
             label={<span style={{ color: UI.cardText }}>Estado</span>}
           >
-            <Select style={{ width: 220 }}>
-              <Option value="published">Publicado</Option>
-              <Option value="hidden">Oculto</Option>
-            </Select>
+           <Select
+  loading={loadingCats}
+  placeholder="Elige una categoría…"
+  showSearch
+  optionFilterProp="children"
+  dropdownStyle={{ borderRadius: 12 }}
+>
+{categories.map(c => (
+  <Option key={c.id} value={c.id}>
+    [{c.provider}] {c.name} ({c.published_count})
+  </Option>
+))}
+
+</Select>
+
           </Form.Item>
 
           <Divider style={{ borderTop: `1px solid ${UI.cardBorder}`, margin: '12px 0' }} />
 
-          {/* Selección / creación de categoría */}
+          {/* Categorías */}
           <Form.Item label={<span style={{ color: UI.cardText }}>Categoría *</span>}>
             <Radio.Group
               value={catMode}
@@ -353,7 +356,9 @@ export default function ManualProductCreator({ onCreated }) {
                   dropdownStyle={{ borderRadius: 12 }}
                 >
                   {categories.map(c => (
-                    <Option key={c.id} value={c.id}>{c.name}</Option>
+                    <Option key={c.id} value={c.id}>
+                      [{c.provider}] {c.name}
+                    </Option>
                   ))}
                 </Select>
               </Form.Item>
@@ -379,7 +384,7 @@ export default function ManualProductCreator({ onCreated }) {
 
           <Divider style={{ borderTop: `1px solid ${UI.cardBorder}`, margin: '12px 0' }} />
 
-          {/* Media: imágenes / videos con tiles “+” y previews */}
+          {/* Media */}
           <Tabs
             items={[
               {
@@ -387,18 +392,14 @@ export default function ManualProductCreator({ onCreated }) {
                 label: <span><FileImageOutlined /> Imágenes</span>,
                 children: (
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    {/* Tiles agregar */}
                     <PlusTile label="Archivo" icon={<PlusOutlined />} onClick={() => fileInputImgRef.current?.click()} />
                     <PlusTile label="URL" icon={<LinkOutlined />} onClick={() => openUrlModal('image')} />
-                    {/* Previews URLs */}
                     {imagesUrls.map((u) => (
                       <PreviewTile key={u} type="image" src={u} onRemove={() => removeImageUrl(u)} />
                     ))}
-                    {/* Previews Files */}
                     {imageFiles.map((f, idx) => (
                       <PreviewTile key={idx} type="image" src={fileToURL(f)} onRemove={() => removeImageFile(idx)} />
                     ))}
-                    {/* Hidden input */}
                     <input
                       ref={fileInputImgRef}
                       type="file"
@@ -417,15 +418,12 @@ export default function ManualProductCreator({ onCreated }) {
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     <PlusTile label="Archivo" icon={<PlusOutlined />} onClick={() => fileInputVidRef.current?.click()} />
                     <PlusTile label="URL" icon={<LinkOutlined />} onClick={() => openUrlModal('video')} />
-                    {/* Previews URLs */}
                     {videosUrls.map((u) => (
                       <PreviewTile key={u} type="video" src={u} onRemove={() => removeVideoUrl(u)} />
                     ))}
-                    {/* Previews Files */}
                     {videoFiles.map((f, idx) => (
                       <PreviewTile key={idx} type="video" src={fileToURL(f)} onRemove={() => removeVideoFile(idx)} />
                     ))}
-                    {/* Hidden input */}
                     <input
                       ref={fileInputVidRef}
                       type="file"
@@ -479,7 +477,7 @@ export default function ManualProductCreator({ onCreated }) {
         </Form>
       </Card>
 
-      {/* Modal para ingresar URL de imagen/video */}
+      {/* Modal para ingresar URL */}
       <Modal
         open={urlModal.open}
         title={urlModal.type === 'image' ? 'Agregar URL de imagen' : 'Agregar URL de video'}
@@ -487,18 +485,6 @@ export default function ManualProductCreator({ onCreated }) {
         onOk={confirmUrlModal}
         okText="Agregar"
         cancelText="Cancelar"
-        styles={{
-          content: {
-            background: 'linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.06))',
-            border: '1px solid rgba(0,0,0,0.12)',
-            boxShadow: '0 20px 60px rgba(2,6,23,0.35)',
-            backdropFilter: 'blur(10px)',
-            borderRadius: 16,
-          },
-          header: { background: 'rgba(15,17,21,0.35)' },
-          body: { background: 'rgba(255,255,255,0.08)' },
-          footer: { background: 'rgba(15,17,21,0.25)' },
-        }}
       >
         <Input
           value={tempUrl}

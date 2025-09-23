@@ -1,33 +1,42 @@
 import { useEffect, useRef, useState } from "react";
-import { Layout, Form, Input, Button, Typography, message, Card } from "antd";
-import ShopFooter from "../components/ShopFooter";
+import { Form, Input, Button, Typography, message, Card } from "antd";
 import Logo from "../assets/fs6.png";
 
-import { Link } from "react-router-dom";
-import { LeftOutlined } from "@ant-design/icons";
-import Header from "../components/Header";
+import { API_BASE } from "../config";
 
-const { Content } = Layout;
 const { Title, Paragraph } = Typography;
 
-const API_BASE = "https://fullset.store/api";
+// API base centralizado
 
 export default function ContactPage() {
   const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
   const canvasRef = useRef(null);
   const rafRef = useRef(null);
+  const runningRef = useRef(true);
 
-  // ====== Fondo espacial (estrellas + sol radial) ======
+  // ====== Fondo espacial ======
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
 
-    let W = (canvas.width = window.innerWidth);
-    let H = (canvas.height = window.innerHeight);
+    const setCanvasSize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const rectW = window.innerWidth;
+      const rectH = window.innerHeight;
+      canvas.style.width = rectW + 'px';
+      canvas.style.height = rectH + 'px';
+      canvas.width = Math.floor(rectW * dpr);
+      canvas.height = Math.floor(rectH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      W = rectW;
+      H = rectH;
+    };
 
-    // Estrellas en dos capas para leve parallax
+    let W = 0, H = 0;
+    setCanvasSize();
+
     const makeStars = (count, speedFactor = 1) => {
       const arr = [];
       for (let i = 0; i < count; i++) {
@@ -45,19 +54,19 @@ export default function ContactPage() {
     const layerA = makeStars(Math.min(350, Math.floor((W * H) / 9000)), 0.6);
     const layerB = makeStars(Math.min(250, Math.floor((W * H) / 14000)), 1.0);
 
-    let t = 0; // tiempo para rayos del sol
+    let t = 0;
 
     const draw = () => {
-      // fondo base casi negro + viñeta sutil
+      if (!runningRef.current) return;
       ctx.fillStyle = "#05060d";
       ctx.fillRect(0, 0, W, H);
+
       const vignette = ctx.createRadialGradient(W * 0.5, H * 0.55, H * 0.1, W * 0.5, H * 0.55, H * 0.9);
       vignette.addColorStop(0, "rgba(0,0,0,0)");
       vignette.addColorStop(1, "rgba(0,0,0,0.55)");
       ctx.fillStyle = vignette;
       ctx.fillRect(0, 0, W, H);
 
-      // SOL (glow + rayos)
       const sunX = W * 0.5;
       const sunY = H * 0.2;
       const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, H * 0.5);
@@ -70,7 +79,6 @@ export default function ContactPage() {
       ctx.arc(sunX, sunY, H * 0.55, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rayos girando
       ctx.save();
       ctx.translate(sunX, sunY);
       ctx.rotate(t * 0.02);
@@ -91,7 +99,6 @@ export default function ContactPage() {
       ctx.restore();
       ctx.globalCompositeOperation = "source-over";
 
-      // Estrellas (parallax leve, titileo seno)
       const drawLayer = (arr) => {
         for (const s of arr) {
           s.phase += s.tw;
@@ -113,15 +120,20 @@ export default function ContactPage() {
       rafRef.current = requestAnimationFrame(draw);
     };
 
-    const onResize = () => {
-      W = canvas.width = window.innerWidth;
-      H = canvas.height = window.innerHeight;
+    const onResize = () => { setCanvasSize(); };
+    const onVisibility = () => {
+      // Siempre reanudar en cualquier cambio de visibilidad
+      runningRef.current = true;
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(draw);
     };
 
     window.addEventListener("resize", onResize);
+    document.addEventListener('visibilitychange', onVisibility);
     draw();
     return () => {
       window.removeEventListener("resize", onResize);
+      document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(rafRef.current);
     };
   }, []);
@@ -150,31 +162,34 @@ export default function ContactPage() {
   };
 
   return (
-    <Layout style={{ minHeight: "100vh", background: "transparent", color: "#fff", fontFamily: "Montserrat, sans-serif" }}>
+    <div style={{ position: 'relative', minHeight: '100vh', background: 'transparent', color: '#fff', fontFamily: 'Montserrat, sans-serif' }}>
       {/* Fondo espacial */}
-      <canvas ref={canvasRef} style={{ position: "fixed", inset: 0, zIndex: 0 }} />
-      <Content style={{ position: "relative", zIndex: 1 }}>
-        {/* Contenedor CENTRADO absoluto */}
-        <Header/>
-        <div
-          style={{
-            width: "100%",
-            minHeight: "calc(100vh - 120px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "40px 16px",
-          }}
-        >
+      <canvas ref={canvasRef} style={{ position: "fixed", inset: 0, zIndex: 0, pointerEvents: 'none' }} />
+
+      <div style={{ position: 'relative', zIndex: 1 }}>
+        <div style={{
+          width: '100%',
+          minHeight: 'calc(100vh - 120px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '40px 16px',
+        }}>
           <div style={{ width: "90%", maxWidth: 880 }}>
             {/* Logo grande */}
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-              <img src={Logo} alt="Full Set" style={{ height: 110, objectFit: "contain", filter: "drop-shadow(0 6px 24px rgba(255,200,120,.18))" }} />
+              <img
+                src={Logo}
+                alt="Full Set"
+                style={{
+                  height: 110,
+                  objectFit: "contain",
+                  filter: "drop-shadow(0 6px 24px rgba(255,200,120,.18))",
+                }}
+              />
             </div>
 
-
-
-            {/* Card “vidrio” centrada */}
+            {/* Card vidrio centrada */}
             <Card
               styles={{
                 body: {
@@ -187,20 +202,14 @@ export default function ContactPage() {
                 },
               }}
             >
-              <Title level={3} style={{ color: "#000", marginTop: 0, marginBottom: 6 }}>Contacto</Title>
-              <Paragraph style={{ color: "#000", marginBottom: 18 , fontSize:20,fontWeight:600}}>
+              <Title level={3} style={{ color: "#000", marginTop: 0, marginBottom: 6 }}>
+                Contacto
+              </Title>
+              <Paragraph style={{ color: "#000", marginBottom: 18, fontSize: 20, fontWeight: 600 }}>
                 ¿Tenés una consulta o querés saber más sobre un producto? Escribinos:
               </Paragraph>
 
-              
-
-              <Form
-                form={form}
-                layout="vertical"
-                onFinish={onFinish}
-                requiredMark={false}
-                style={{ maxWidth: 740 }}
-              >
+              <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false} style={{ maxWidth: 740 }}>
                 <Form.Item
                   name="name"
                   label={<span style={{ color: "#fff" }}>Nombre</span>}
@@ -220,10 +229,7 @@ export default function ContactPage() {
                   <Input size="large" placeholder="tu@email.com" />
                 </Form.Item>
 
-                <Form.Item
-                  name="phone"
-                  label={<span style={{ color: "#fff" }}>Teléfono (opcional)</span>}
-                >
+                <Form.Item name="phone" label={<span style={{ color: "#fff" }}>Teléfono (opcional)</span>}>
                   <Input size="large" placeholder="+54 9 ..." />
                 </Form.Item>
 
@@ -255,9 +261,7 @@ export default function ContactPage() {
             </Card>
           </div>
         </div>
-      </Content>
-
-      <ShopFooter logoSrc={Logo} />
-    </Layout>
+      </div>
+    </div>
   );
 }

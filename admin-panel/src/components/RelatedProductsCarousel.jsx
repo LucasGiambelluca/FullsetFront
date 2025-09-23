@@ -3,12 +3,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Carousel, Card, Row, Col, Typography, Button, Empty, Spin, Grid } from "antd";
 import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import { API_BASE, API_HOST } from "../config";
 
 const { Title } = Typography;
 const { useBreakpoint } = Grid;
 
-const API_BASE = "https://fullset.store/api";
-const API_HOST = API_BASE.replace(/\/api$/, "");
 
 // Helpers
 function getAssetUrl(p) {
@@ -21,17 +20,16 @@ function getAssetUrl(p) {
   return `${API_HOST}/assets/${s.replace(/^\/+/, "")}`;
 }
 
-async function fetchPublished(site) {
-  const res = await fetch(`${API_BASE}/${site}/catalog?status=published`, { cache: "no-store" });
+async function fetchPublished() {
+  const res = await fetch(`${API_BASE}/products?status=published`, { cache: "no-store" });
   if (!res.ok) return [];
   const data = await res.json();
-  // Normalizamos y ordenamos por updated_at desc / id desc
   const sorted = [...data].sort((a, b) => {
     const A = a.updated_at ?? 0;
     const B = b.updated_at ?? 0;
     return (B || 0) - (A || 0) || (b.id || 0) - (a.id || 0);
   });
-  return sorted.map(p => ({ ...p, provider: site, stock: Number(p.stock ?? 0) }));
+  return sorted.map(p => ({ ...p, stock: Number(p.stock ?? 0) }));
 }
 
 function chunk(arr, size) {
@@ -49,7 +47,7 @@ function ProductCard({ product }) {
       hoverable
       style={{ borderRadius: 12, background: "#fff" }}
       bodyStyle={{ padding: 12 }}
-      onClick={() => nav(`/producto/${product.provider}/${product.id}`)}
+      onClick={() => nav(`/producto/${product.id}`)}
       cover={
         <div style={{ width: "100%", aspectRatio: "1/1", overflow: "hidden", background: "#fff" }}>
           {img ? (
@@ -102,7 +100,6 @@ function ProductCard({ product }) {
  * - title?: string → título del bloque (default "PRODUCTOS SIMILARES")
  */
 export default function RelatedProductsCarousel({
-  site = "elpatron",
   currentProductId,
   categoryId,
   limit = 16,
@@ -121,7 +118,7 @@ export default function RelatedProductsCarousel({
     (async () => {
       setLoading(true);
       try {
-        const data = await fetchPublished(site);
+        const data = await fetchPublished();
         if (!alive) return;
 
         // 1) stock > 1
@@ -146,7 +143,7 @@ export default function RelatedProductsCarousel({
     return () => {
       alive = false;
     };
-  }, [site, currentProductId, categoryId, limit]);
+  }, [currentProductId, categoryId, limit]);
 
   const pages = useMemo(() => chunk(items, perSlide), [items, perSlide]);
 
@@ -212,7 +209,7 @@ export default function RelatedProductsCarousel({
             <div key={idx}>
               <Row gutter={[24, 32]} justify="center">
                 {group.map((p) => (
-                  <Col key={`${p.provider}-${p.id}`} xs={24} sm={12} md={8} lg={6} xl={6}>
+                  <Col key={`${p.id}`} xs={24} sm={12} md={8} lg={6} xl={6}>
                     <ProductCard product={p} />
                   </Col>
                 ))}

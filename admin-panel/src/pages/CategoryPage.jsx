@@ -10,12 +10,10 @@ import ShopFooter from '../components/ShopFooter';
 
 // Reemplazamos el header propio de esta página por tu componente global
 import Header from '../components/Header';
+import { API_BASE, API_HOST, SITES } from '../config';
 
 const { Content } = Layout;
 const { Title } = Typography;
-
-const API_BASE = 'https://fullset.store/api';
-const API_HOST = API_BASE.replace(/\/api$/, '');
 
 // ---------- helpers ----------
 function getAssetUrl(p) {
@@ -28,25 +26,41 @@ function getAssetUrl(p) {
   return `${API_HOST}/assets/${s.replace(/^\/+/, '')}`;
 }
 
-async function fetchPublished(site) {
-  const res = await fetch(`${API_BASE}/${site}/catalog?status=published`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('No se pudo cargar productos');
-  const data = await res.json();
-  return [...data].sort((a, b) => {
-    const A = a.updated_at ?? 0;
-    const B = b.updated_at ?? 0;
-    return (B || 0) - (A || 0) || (b.id || 0) - (a.id || 0);
-  });
+async function fetchPublished() {
+  // 1) Intento global
+  try {
+    const res = await fetch(`${API_BASE}/products?status=published`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch {}
+  // 2) Fallback: merge por sitios
+  const results = [];
+  await Promise.all(
+    (SITES || []).map(async (site) => {
+      try {
+        const r = await fetch(`${API_BASE}/${site}/catalog?status=published`, { cache: 'no-store' });
+        if (!r.ok) return;
+        const arr = await r.json();
+        if (Array.isArray(arr)) results.push(...arr);
+      } catch {}
+    })
+  );
+  return results;
 }
-async function fetchCatsWithPublished(site) {
-  const res = await fetch(`${API_BASE}/${site}/categories/with-published`, { cache: 'no-store' });
-  if (!res.ok) return [];
-  return res.json(); // [{id,name,count}]
-}
-async function fetchAllCats(site) {
-  const res = await fetch(`${API_BASE}/${site}/categories`, { cache: 'no-store' });
-  if (!res.ok) return [];
-  return res.json(); // [{id,name,url}]
+// construimos cats con count a partir de los productos publicados
+function buildCatsWithCounts(products) {
+  const map = new Map();
+  for (const p of products) {
+    const idNum = Number(p.category_id);
+    const hasId = Number.isFinite(idNum) && idNum > 0;
+    const key = hasId ? idNum : 0; // 0 => Sin categoría
+    const name = hasId ? (p.category_name || p.category || String(idNum)) : 'Sin categoría';
+    const prev = map.get(key) || { id: key, name, count: 0 };
+    map.set(key, { id: key, name: prev.name || name, count: prev.count + 1 });
+  }
+  return Array.from(map.values());
 }
 
 // ---------- mini card ----------
@@ -68,7 +82,7 @@ function ProductCard({ product, site }) {
           )}
         </div>
       }
-      onClick={() => (window.location.href = `/producto/${site}/${product.id}`)}
+      onClick={() => (window.location.href = `/producto/${product.id}`)}
     >
       <div style={{ fontWeight: 700, lineHeight: 1.25, textTransform: 'uppercase', letterSpacing: .3 }}>
         {product.name}
@@ -110,7 +124,7 @@ function PromoSlider() {
 
 // ---------- page ----------
 export default function CategoryPage() {
-  const { site, categoryId } = useParams();
+  const { id: categoryId } = useParams();
 
   const [catsWithCount, setCatsWithCount] = useState([]); // [{id,name,count}]
   const [allCats, setAllCats] = useState([]);             // [{id,name}]
@@ -125,14 +139,11 @@ export default function CategoryPage() {
     (async () => {
       setLoading(true);
       try {
-        const [pubs, withPub, cats] = await Promise.all([
-          fetchPublished(site),
-          fetchCatsWithPublished(site),
-          fetchAllCats(site),
-        ]);
+        const pubs = await fetchPublished();
         if (!mounted) return;
         setProducts(pubs);
-        setCatsWithCount(withPub);
+        const cats = buildCatsWithCounts(pubs);
+        setCatsWithCount(cats);
         setAllCats(cats);
       } catch (e) {
         message.error(e.message || 'Error al cargar');
@@ -141,11 +152,12 @@ export default function CategoryPage() {
       }
     })();
     return () => { mounted = false; };
-  }, [site]);
+  }, []);
 
   // título de categoría
   const categoryName = useMemo(() => {
     const idNum = Number(categoryId);
+    if (idNum === 0) return 'Sin categoría';
     return (
       catsWithCount.find(c => Number(c.id) === idNum)?.name ||
       allCats.find(c => Number(c.id) === idNum)?.name ||
@@ -154,10 +166,16 @@ export default function CategoryPage() {
   }, [catsWithCount, allCats, categoryId]);
 
   // productos filtrados por categoría
-  const byCategory = useMemo(
-    () => products.filter(p => Number(p.category_id) === Number(categoryId)),
-    [products, categoryId]
-  );
+  const byCategory = useMemo(() => {
+    const idNum = Number(categoryId);
+    if (idNum === 0) {
+      return products.filter(p => {
+        const v = Number(p.category_id);
+        return !Number.isFinite(v) || v <= 0;
+      });
+    }
+    return products.filter(p => Number(p.category_id) === idNum);
+  }, [products, categoryId]);
 
   // búsqueda dentro de la categoría
   const filtered = useMemo(() => {
@@ -182,7 +200,7 @@ export default function CategoryPage() {
     .sort((a, b) => a.name.localeCompare(b.name))
     .map(c => ({
       key: `cat-${c.id}`,
-      label: <Link to={`/categoria/${site}/${c.id}`}>{c.name} ({c.count})</Link>,
+      label: <Link to={`/categoria/${c.id}`}>{c.name} ({c.count})</Link>,
     }));
 
   return (
@@ -190,8 +208,7 @@ export default function CategoryPage() {
       {/* SLIDER DE ENVÍOS (más elementos de camioncitos) */}
       <PromoSlider />
 
-      {/* HEADER GLOBAL */}
-      <Header />
+      {/* HEADER GLOBAL ya se monta en AppLayout */}
 
       {/* (Opcional) Barra de navegación bajo el header. 
           Si tu Header.jsx ya incluye navegación, podés eliminar este bloque. */}
@@ -225,7 +242,7 @@ export default function CategoryPage() {
               <Row gutter={[24, 32]}>
                 {paged.map(p => (
                   <Col key={p.id} xs={12} sm={8} md={6} lg={6} xl={6}>
-                    <ProductCard product={p} site={site} />
+                    <ProductCard product={p} />
                   </Col>
                 ))}
               </Row>
@@ -245,12 +262,12 @@ export default function CategoryPage() {
           )}
 
           <div id="contacto" style={{ marginTop: 36, textAlign:'center', color:'#444' }}>
-            <small>Bahía Blanca · WhatsApp: 291-429-5884</small>
+            <small>Bahía Blanca · WhatsApp: 291-4717200</small>
           </div>
         </div>
       </Content>
 
-      <ShopFooter />
+     
     </Layout>
   );
 }

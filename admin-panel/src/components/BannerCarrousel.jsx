@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Carousel, Spin, Typography } from "antd";
+import { API_BASE, API_HOST } from "../config";
 
 const { Text } = Typography;
 
-const API_BASE = "https://fullset.store/api";
-const API_HOST = API_BASE.replace(/\/api$/, "");
 
 // Normaliza rutas a URL servibles por /assets
 function getAssetUrl(p) {
@@ -19,17 +18,32 @@ function getAssetUrl(p) {
 
 async function fetchBanners() {
   const res = await fetch(`${API_BASE}/banners?only_active=true`, { cache: "no-store" });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    console.error("Failed to fetch banners:", res.status, res.statusText);
+    return [];
+  }
   return res.json();
 }
 
 /**
  * Props:
- * - fullWidth: boolean (si true, ocupa 100vw rompiendo el contenedor)
- * - aspectRatio: string (ej "21/9", "16/9", "4/3") -> default "21/9"
+ * - fullWidth: boolean (ocupa 100vw si true)
+ * - aspectRatio: string ("21/9" | "16/9" | "4/3"...) -> default "21/9"
+ * - fade: boolean -> aplica desvanecido inferior (default true)
+ * - fadeStop: number 0..1 -> dónde empieza a desvanecer desde arriba (default 0.78 = 78%)
  * - style: estilos extra para el wrapper
+ * - overlayFallback: boolean -> agrega overlay de gradiente por si no hay soporte de mask (off por defecto)
+ * - fadeTo: color del overlay fallback (default "#fff")
  */
-export default function BannerCarousel({ fullWidth = false, aspectRatio = "21/9", style }) {
+export default function BannerCarousel({
+  fullWidth = false,
+  aspectRatio = "21/9",
+  fade = true,
+  fadeStop = 0.78,
+  overlayFallback = false,
+  fadeTo = "#fff",
+  style,
+}) {
   const [banners, setBanners] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -61,6 +75,17 @@ export default function BannerCarousel({ fullWidth = false, aspectRatio = "21/9"
     ? { width: "100vw", marginLeft: "calc(50% - 50vw)", marginRight: "calc(50% - 50vw)" }
     : {};
 
+  // máscara de desvanecido inferior (visible = negro, transparente = invisible)
+  const mask = `linear-gradient(to bottom, #000 0%, #000 ${Math.round(fadeStop * 100)}%, transparent 100%)`;
+
+  const defaultImageStyle = {
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    objectPosition: "center", // centrado exacto
+    display: "block",
+  };
+
   return (
     <div style={{ ...breakoutStyle, ...style }}>
       <div style={{ overflow: "hidden" }}>
@@ -70,22 +95,37 @@ export default function BannerCarousel({ fullWidth = false, aspectRatio = "21/9"
           <Carousel autoplay autoplaySpeed={3500} dots>
             {ordered.map((b, i) => {
               const src = getAssetUrl(b.image_url);
-              const content = (
-                <img
-                  src={src}
-                  alt={b.title || `banner-${b.id || i}`}
-                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                />
-              );
+
+              const imgStyle = {
+                ...defaultImageStyle,
+                WebkitMaskImage: fade ? mask : undefined,
+                maskImage: fade ? mask : undefined,
+              };
+
               return (
                 <div key={b.id || i}>
-                  <div style={{ width: "100%", aspectRatio, background: "#000", position: "relative" }}>
+                  {/* Importante: background transparente para que el fade deje ver el fondo de la página */}
+                  <div style={{ width: "100%", aspectRatio, background: "transparent", position: "relative" }}>
                     {b.link_url ? (
                       <a href={b.link_url} target="_blank" rel="noopener noreferrer">
-                        {content}
+                        <img src={src} alt={b.title || `banner-${b.id || i}`} style={imgStyle} />
                       </a>
                     ) : (
-                      content
+                      <img src={src} alt={b.title || `banner-${b.id || i}`} style={imgStyle} />
+                    )}
+
+                    {/* Fallback opcional si querés un degradado sólido al color de fondo */}
+                    {overlayFallback && (
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          pointerEvents: "none",
+                          background: `linear-gradient(to bottom, rgba(0,0,0,0) ${Math.round(
+                            fadeStop * 100
+                          )}%, ${fadeTo} 100%)`,
+                        }}
+                      />
                     )}
 
                     {b.title ? (

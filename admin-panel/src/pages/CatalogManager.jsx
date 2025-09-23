@@ -1,5 +1,6 @@
 // src/components/CatalogManager.jsx
 import React, { useState, useEffect, useMemo } from 'react';
+import { useAdminTheme } from '../contexts/AdminThemeContext';
 import {
   Table,
   Button,
@@ -15,6 +16,7 @@ import {
   Tag,
   Segmented,
   InputNumber,
+  Tabs,
 } from 'antd';
 import {
   EditOutlined,
@@ -22,15 +24,15 @@ import {
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
+import { API_BASE, API_HOST } from '../config';
 
 const { TextArea, Search } = Input;
 
-const API_BASE = 'https://fullset.store/api';
-const API_HOST = API_BASE.replace(/\/api$/, '');
 
 const AVAILABLE_SITES = [
   { label: 'El Patrón', value: 'elpatron' },
   { label: 'Touche', value: 'touche' },
+  { label: 'Relojes Jean', value: 'relojesjean' },
   { label: 'Manual', value: 'manual' },
 ];
 
@@ -55,17 +57,56 @@ const btnStyle = (variant) => ({
   background: UI[variant].bg,
   color: UI[variant].text,
   borderColor: UI[variant].border,
-  fontWeight: 600,
-  boxShadow: '0 6px 18px rgba(17, 24, 39, 0.08)',
+  fontWeight: 700,
+  borderRadius: 10,
+  boxShadow: '0 6px 18px rgba(17, 24, 39, 0.10)',
+  transition: 'all .15s ease',
 });
 
 const statusTag = (st) =>
   st === 'published' ? <Tag color="green">published</Tag> : <Tag color="red">hidden</Tag>;
 
+// ====== búsqueda y “NEW” helpers ======
+const normalize = (s='') =>
+  s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
+
+const matches = (p, q) => {
+  if (!q) return true;
+  const hay = normalize(
+    [(p.name||''), (p.sku||''), (p.category||''), (p.data?.descripcion||'')].join(' ')
+  );
+  return q.split(/\s+/).every(t => hay.includes(t));
+};
+
+const NEW_DAYS = 7;
+const DAY_MS = 86400000;
+const CANDIDATE_DATE_KEYS = [
+  'created_at','updated_at','first_seen','ingested_at','createdAt','updatedAt'
+];
+
+const pickTimestamp = (p) => {
+  for (const k of CANDIDATE_DATE_KEYS) {
+    const v = p?.[k] ?? p?.data?.[k];
+    if (!v) continue;
+    const t = Date.parse(v);
+    if (!Number.isNaN(t)) return t;
+  }
+  return null;
+};
+
+const isNewItem = (p) => {
+  const ts = pickTimestamp(p);
+  if (!ts) return false;
+  return (Date.now() - ts) <= (NEW_DAYS * DAY_MS);
+};
+
 const CatalogManager = () => {
+  const { COLORS } = useAdminTheme();
   const [site, setSite] = useState(AVAILABLE_SITES[0].value);
   const [statusFilter, setStatusFilter] = useState('published'); // 'published' | 'hidden' | 'all'
   const [searchText, setSearchText] = useState('');
+  const [activeTab, setActiveTab] = useState('__all__'); // NUEVO: pestañas por categoría
+
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -77,7 +118,7 @@ const CatalogManager = () => {
   const [form] = Form.useForm();
   const [previewFiles, setPreviewFiles] = useState([]);
 
-  // ====== NUEVO: borradores de stock por fila ======
+  // ====== borradores de stock por fila ======
   const [stockDrafts, setStockDrafts] = useState({});
   const initStockDrafts = (list) =>
     setStockDrafts(Object.fromEntries((list || []).map(p => [p.id, Number(p.stock ?? 0)])));
@@ -116,7 +157,6 @@ const CatalogManager = () => {
       throw new Error(msg);
     }
     const data = await res.json();
-    // Normalizamos stock: si no viene, lo dejamos en 0
     return (data || []).map(p => ({ ...p, stock: Number(p.stock ?? 0) }));
   };
 
@@ -127,17 +167,17 @@ const CatalogManager = () => {
         const [pub, hid] = await Promise.all([fetchByStatus('published'), fetchByStatus('hidden')]);
         const merged = [...pub, ...hid].sort((a, b) => (a.updated_at || 0) < (b.updated_at || 0) ? 1 : -1);
         setProducts(merged);
-        initStockDrafts(merged);               // <-- init drafts
+        initStockDrafts(merged);
         return merged;
       }
       const data = await fetchByStatus(statusFilter);
       setProducts(data);
-      initStockDrafts(data);                    // <-- init drafts
+      initStockDrafts(data);
       return data;
     } catch (e) {
       message.error(e.message || 'Error al cargar catálogo');
       setProducts([]);
-      setStockDrafts({});                       // <-- reset drafts
+      setStockDrafts({});
       return [];
     } finally {
       setLoading(false);
@@ -148,6 +188,8 @@ const CatalogManager = () => {
     setModalVisible(false);
     setCurrentProduct(null);
     setPreviewFiles([]);
+    setActiveTab('__all__');
+    setSearchText('');
     fetchProducts().then((d) => console.log('[catalog]', site, statusFilter, d?.length));
   }, [site, statusFilter]);
 
@@ -181,7 +223,7 @@ const CatalogManager = () => {
   };
 
   // ===========================
-  // NUEVO: Aplicar actualización de stock (delta)
+  // Stock
   // ===========================
   const applyStockUpdate = async (record) => {
     const current = Number(record.stock ?? 0);
@@ -226,7 +268,7 @@ const CatalogManager = () => {
   };
 
   // ===========================
-  // Edición (datos básicos y media)
+  // Edición
   // ===========================
   const openEditModal = (product) => {
     setCurrentProduct(product);
@@ -247,7 +289,6 @@ const CatalogManager = () => {
         cache: 'no-store',
         body: JSON.stringify({
           name: values.name,
-          // conservamos stock actual del producto en PUT para no pisarlo
           stock: Number(currentProduct?.stock ?? 0),
           other_data: {
             ...currentProduct.data,
@@ -269,7 +310,7 @@ const CatalogManager = () => {
   };
 
   // ===========================
-  // Media: subir
+  // Media: subir / eliminar
   // ===========================
   const handlePreviewAndUpload = async (file) => {
     const url = URL.createObjectURL(file);
@@ -297,9 +338,6 @@ const CatalogManager = () => {
     return false;
   };
 
-  // ===========================
-  // Media: eliminar
-  // ===========================
   const handleDeleteMedia = async (mediaPath) => {
     const assetsPath = toAssetsPath(mediaPath);
     try {
@@ -322,24 +360,64 @@ const CatalogManager = () => {
   };
 
   // ===========================
-  // Filtro por texto (cliente)
+  // Tabs de categorías + buscador
   // ===========================
+  const categories = useMemo(() => {
+    const counts = new Map();
+    for (const p of products) {
+      const c = (p.category || 'Sin categoría').trim();
+      counts.set(c, (counts.get(c) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a,b) => a.name.localeCompare(b.name));
+  }, [products]);
+
+  const normQ = useMemo(() => normalize(searchText), [searchText]);
+
   const filtered = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((p) => {
-      const name = (p.name || '').toLowerCase();
-      const sku = (p.sku || '').toLowerCase();
-      return name.includes(q) || sku.includes(q);
+    return products.filter(p => {
+      if (activeTab !== '__all__' && (p.category || 'Sin categoría') !== activeTab) return false;
+      return matches(p, normQ);
     });
-  }, [products, searchText]);
+  }, [products, activeTab, normQ]);
+
+  const tabItems = useMemo(() => {
+    const allCount = products.length;
+    return [
+      { key: '__all__', label: `Todas (${allCount})` },
+      ...categories.map(c => ({ key: c.name, label: `${c.name} (${c.count})` })),
+    ];
+  }, [products.length, categories]);
 
   // ===========================
-  // Columnas (incluye STOCK con botón Actualizar)
+  // Columnas
   // ===========================
   const columns = [
-    { title: 'SKU', dataIndex: 'sku', key: 'sku', width: 220 },
-    { title: 'Nombre', dataIndex: 'name', key: 'name' },
+    { title: 'SKU', dataIndex: 'sku', key: 'sku', width: 180 },
+    { title: 'Categoría', dataIndex: 'category', key: 'category', width: 200, render: v => v || 'Sin categoría' },
+
+    {
+      title: 'Nombre',
+      dataIndex: 'name',
+      key: 'name',
+      render: (text, record) => (
+        <div style={{ display:'inline-flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
+          <span>{text}</span>
+          {isNewItem(record) && (
+            <span
+              style={{
+                display:'inline-block', fontSize:11, padding:'2px 8px',
+                borderRadius:999, background:'#FEF3C7', color:'#92400E', border:'1px solid #F59E0B'
+              }}
+              title={`Nuevo (≤ ${NEW_DAYS} días)`}
+            >
+              NEW
+            </span>
+          )}
+        </div>
+      )
+    },
 
     {
       title: 'Stock',
@@ -403,7 +481,7 @@ const CatalogManager = () => {
               onMouseOver={(e) => { e.currentTarget.style.background = UI.edit.hover; }}
               onMouseOut={(e) => { e.currentTarget.style.background = UI.edit.bg; }}
             >
-              Editar
+              ✏️ Editar
             </Button>
 
             <Button
@@ -414,7 +492,7 @@ const CatalogManager = () => {
               onMouseOut={(e) => { e.currentTarget.style.background = UI.publish.bg; }}
               onClick={() => updateStatus(record, 'published')}
             >
-              Publicar
+              🚀 Publicar
             </Button>
 
             <Button
@@ -426,7 +504,7 @@ const CatalogManager = () => {
               onMouseOut={(e) => { e.currentTarget.style.background = UI.remove.bg; }}
               onClick={() => updateStatus(record, 'hidden')}
             >
-              Ocultar
+              🙈 Ocultar
             </Button>
           </Space>
         );
@@ -462,7 +540,7 @@ const CatalogManager = () => {
 
       <h2 style={{ color: UI.cardText, marginBottom: 8 }}>Gestión de Catálogo</h2>
 
-      <Space style={{ marginBottom: 16 }} wrap>
+      <Space style={{ marginBottom: 12 }} wrap>
         <Select value={site} onChange={setSite} style={{ width: 220 }} options={AVAILABLE_SITES} />
 
         <Segmented
@@ -476,12 +554,12 @@ const CatalogManager = () => {
         />
 
         <Search
-          placeholder="Buscar por nombre o SKU…"
+          placeholder="Buscar por nombre, SKU o categoría…"
           allowClear
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
           onSearch={(v) => setSearchText(v)}
-          style={{ width: 320 }}
+          style={{ width: 360 }}
         />
 
         <Button
@@ -491,9 +569,19 @@ const CatalogManager = () => {
           onMouseOver={(e) => { e.currentTarget.style.background = UI.neutral.hover; }}
           onMouseOut={(e) => { e.currentTarget.style.background = UI.neutral.bg; }}
         >
-          Refrescar
+          🔄 Refrescar
         </Button>
       </Space>
+
+      {/* Pestañas por categoría */}
+      <div style={{ marginBottom: 12 }}>
+        <Tabs
+          items={tabItems}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          tabBarGutter={12}
+        />
+      </div>
 
       {loading ? (
         <Spin />
@@ -503,7 +591,7 @@ const CatalogManager = () => {
           dataSource={filtered}
           columns={columns}
           rowKey="id"
-          size="middle"
+          size="small"
           bordered
           tableLayout="fixed"
           scroll={{ x: 'max-content' }}

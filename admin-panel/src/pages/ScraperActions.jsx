@@ -20,8 +20,8 @@ import {
   CloseCircleTwoTone,
 } from '@ant-design/icons';
 
+import { API_BASE, SITES } from '../config';
 const { Title, Text } = Typography;
-const { Option } = Select;
 const { Panel } = Collapse;
 
 // ======= Paleta UI (coherente con AdminLayout/CatalogManager) =======
@@ -44,15 +44,21 @@ const btnStyle = (variant) => ({
   background: UI[variant].bg,
   color: UI[variant].text,
   borderColor: UI[variant].border,
-  fontWeight: 600,
-  boxShadow: '0 6px 18px rgba(17, 24, 39, 0.08)',
+  fontWeight: 700,
+  borderRadius: 10,
+  boxShadow: '0 6px 18px rgba(17, 24, 39, 0.10)',
+  transition: 'all .15s ease',
 });
 
 // ================================================================
 
 const ScraperFrontend = () => {
-  const apiBase = 'https://fullset.store/api';
-  const [site, setSite] = useState('elpatron');
+  const apiBase = API_BASE;
+  const siteOptions = SITES.map(v => ({
+    value: v,
+    label: v === 'elpatron' ? 'El Patrón' : v === 'touche' ? 'Touché' : v === 'relojesjean' ? 'Relojes Jean' : v.charAt(0).toUpperCase() + v.slice(1)
+  }));
+  const [site, setSite] = useState(siteOptions[0]?.value || 'elpatron');
   const [categories, setCategories] = useState([]);
   const [loadingCats, setLoadingCats] = useState(false);
   const [downloading, setDownloading] = useState({});
@@ -191,10 +197,7 @@ const ScraperFrontend = () => {
 
         <Space style={{ marginBottom: 16 }} wrap>
           <Text strong style={{ color: UI.cardText }}>Seleccione sitio:</Text>
-          <Select value={site} onChange={setSite} style={{ width: 200 }}>
-            <Option value="elpatron">El Patrón</Option>
-            <Option value="touche">Touché</Option>
-          </Select>
+          <Select value={site} onChange={setSite} style={{ width: 220 }} options={siteOptions} />
 
           <Button
             type="default"
@@ -204,7 +207,7 @@ const ScraperFrontend = () => {
             onMouseOver={(e)=>{ e.currentTarget.style.background = UI.publish.hover; }}
             onMouseOut={(e)=>{ e.currentTarget.style.background = UI.publish.bg; }}
           >
-            Scrapear todo
+            🧹 Scrapear todo
           </Button>
 
           <Button
@@ -215,7 +218,7 @@ const ScraperFrontend = () => {
             onMouseOver={(e)=>{ e.currentTarget.style.background = UI.edit.hover; }}
             onMouseOut={(e)=>{ e.currentTarget.style.background = UI.edit.bg; }}
           >
-            Cargar categorías
+            📂 Cargar categorías
           </Button>
         </Space>
 

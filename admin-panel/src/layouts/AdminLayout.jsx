@@ -1,6 +1,6 @@
 // src/layouts/AdminLayout.jsx
 import React, { useState, useMemo, useRef, useEffect } from 'react'
-import { Layout, Menu, Avatar, Button } from 'antd'
+import { Layout, Menu, Avatar, Button, Segmented, Space } from 'antd'
 import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
@@ -13,32 +13,52 @@ import {
 } from '@ant-design/icons'
 import { Outlet, Link, useNavigate, useLocation } from 'react-router-dom'
 import fs6 from '../assets/fs6.png'
+import { AdminThemeContext } from '../contexts/AdminThemeContext'
 
 const { Sider, Header, Content } = Layout
 const SIDEBAR_WIDTH = 240
 const SIDEBAR_COLLAPSED_WIDTH = 80
 
-// Paleta
-const COLORS = {
-  // Sidebar y header
-  spaceStart: '#0f1115',
-  spaceEnd: '#1a1e24',
-  stroke: 'rgba(255,255,255,0.08)',
-  textSoft: '#d6e4ff',
-  textMute: '#a9b8d4',
-  headerGlass: 'rgba(20,24,31,0.65)',
-  // Área de contenido (alto contraste)
-  pageBg: '#eef2f9',          // fondo general muy claro
-  cardBg: '#ffffff',          // tarjeta blanca
-  cardText: '#1e293b',        // texto principal
-  cardSubtle: '#475569',      // texto secundario
-  cardBorder: '#c7d2fe',      // azul suave para bordes
-  // Acciones
-  logout: '#FF7A18',
+// Temas predefinidos
+const THEMES = {
+  light: {
+    name: 'Light',
+    // Sidebar y header
+    spaceStart: '#0f1115',
+    spaceEnd: '#1a1e24',
+    stroke: 'rgba(0,0,0,0.12)',
+    textSoft: '#e5eefc',
+    textMute: '#c5d2ea',
+    headerGlass: 'rgba(20,24,31,0.65)',
+    // Área de contenido
+    pageBg: '#eef2f9',
+    cardBg: '#ffffff',
+    cardText: '#1e293b',
+    cardSubtle: '#475569',
+    cardBorder: '#c7d2fe',
+    logout: '#FF7A18',
+  },
+  chill: {
+    name: 'Chill',
+    // Sidebar y header (turquesas/análogos)
+    spaceStart: '#07373f', // teal-900
+    spaceEnd: '#0b4a55',   // teal-800
+    stroke: 'rgba(255,255,255,0.10)',
+    textSoft: '#e0fbff',
+    textMute: '#b8e6eb',
+    headerGlass: 'rgba(10,60,66,0.65)',
+    // Área de contenido
+    pageBg: '#e6f7f9',     // celeste muy claro
+    cardBg: '#ffffff',
+    cardText: '#0f2a2e',
+    cardSubtle: '#2a5156',
+    cardBorder: '#8ed7df',
+    logout: '#38a3a5',     // acento turquesa solicitado
+  },
 }
 
 // ========== Header con estrellas sutiles ==========
-function StarsHeader({ density = 0.06, maxStars = 80 }) {
+function StarsHeader({ density = 0.06, maxStars = 80, COLORS }) {
   const ref = useRef(null)
   const anim = useRef(null)
   const stars = useRef([])
@@ -128,7 +148,7 @@ function StarsHeader({ density = 0.06, maxStars = 80 }) {
 }
 
 // Estilos para ítems del menú
-const itemStyle = (key, activeKey) => ({
+const itemStyle = (key, activeKey, COLORS) => ({
   margin: '8px 12px',
   borderRadius: 8,
   backgroundColor: activeKey === key ? 'rgba(255,255,255,0.07)' : 'transparent',
@@ -136,36 +156,36 @@ const itemStyle = (key, activeKey) => ({
 })
 
 // Items del menú
-const menuItems = (activeKey) => ([
+const menuItems = (activeKey, COLORS) => ([
   {
     key: 'catalogopublico',
     icon: <FieldTimeOutlined />,
-    label: <Link to="/admin/catalogopublico">Catalogo Publico</Link>,
-    style: itemStyle('catalogopublico', activeKey),
+    label: <Link to="/admin/catalogopublico">📚 Catálogo Público</Link>,
+    style: itemStyle('catalogopublico', activeKey, COLORS),
   },
   {
     key: 'banners',
     icon: <PictureOutlined />,
-    label: <Link to="/admin/banners">Banners</Link>,
-    style: itemStyle('banners', activeKey),
+    label: <Link to="/admin/banners">🖼️ Banners</Link>,
+    style: itemStyle('banners', activeKey, COLORS),
   },
   {
     key: 'categorias',
     icon: <AppstoreOutlined />,
-    label: <Link to="/admin/scraper">Productos Scrapeados</Link>,
-    style: itemStyle('categorias', activeKey),
+    label: <Link to="/admin/scraper">🧲 Productos Scrapeados</Link>,
+    style: itemStyle('categorias', activeKey, COLORS),
   },
   {
     key: 'scraperactions',
     icon: <WalletOutlined />,
-    label: <Link to="/admin/scraperactions">Scraper De Productors</Link>,
-    style: itemStyle('scraperactions', activeKey),
+    label: <Link to="/admin/scraperactions">🔧 Scraper de Productos</Link>,
+    style: itemStyle('scraperactions', activeKey, COLORS),
   },
   {
     key: 'cargarproductos',
     icon: <AppstoreOutlined />,
-    label: <Link to="/admin/cargarproductos">Cargar Productos Manualmente</Link>,
-    style: itemStyle('cargarproductos', activeKey),
+    label: <Link to="/admin/cargarproductos">✍️ Cargar Productos</Link>,
+    style: itemStyle('cargarproductos', activeKey, COLORS),
   },
   { type: 'divider' },
   {
@@ -179,8 +199,8 @@ const menuItems = (activeKey) => ([
       {
         key: 'bot-whatsapp',
         icon: <WechatOutlined />,
-        label: <Link to="/admin/bot-whatsapp">Bot Whatsapp</Link>,
-        style: itemStyle('bot-whatsapp', activeKey),
+        label: <Link to="/admin/bot-whatsapp">💬 Bot Whatsapp</Link>,
+        style: itemStyle('bot-whatsapp', activeKey, COLORS),
       },
     ],
   },
@@ -188,6 +208,8 @@ const menuItems = (activeKey) => ([
 
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false)
+  const [themeKey, setThemeKey] = useState(() => localStorage.getItem('adminTheme') || 'light')
+  const COLORS = useMemo(() => THEMES[themeKey] || THEMES.light, [themeKey])
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const activeKey = pathname.split('/')[2] || 'relojes'
@@ -201,8 +223,12 @@ export default function AdminLayout() {
   // Fondo de sidebar
   const sidebarBg = useMemo(
     () => `linear-gradient(180deg, ${COLORS.spaceStart}, ${COLORS.spaceEnd})`,
-    []
+    [COLORS.spaceStart, COLORS.spaceEnd]
   )
+
+  useEffect(() => {
+    localStorage.setItem('adminTheme', themeKey)
+  }, [themeKey])
 
   // >>> cálculo de ancho para evitar superposición
   const currentSidebarWidth = collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH
@@ -216,6 +242,8 @@ export default function AdminLayout() {
         onCollapse={setCollapsed}
         width={SIDEBAR_WIDTH}
         collapsedWidth={SIDEBAR_COLLAPSED_WIDTH}
+        breakpoint="lg"
+        onBreakpoint={(broken) => setCollapsed(broken)}
         style={{
           position: 'fixed',
           top: 0, left: 0, bottom: 0,
@@ -242,7 +270,7 @@ export default function AdminLayout() {
           mode="inline"
           selectedKeys={[activeKey]}
           style={{ background: 'transparent', borderRight: 0, color: COLORS.textSoft }}
-          items={menuItems(activeKey)}
+          items={menuItems(activeKey, COLORS)}
         />
 
         <div style={{ padding: 16, marginTop: 'auto' }}>
@@ -251,23 +279,24 @@ export default function AdminLayout() {
             block
             onClick={logout}
             style={{
-              height: 40,
-              fontWeight: 600,
-              color: '#111',
-              background: COLORS.logout,
+              height: 42,
+              fontWeight: 700,
+              color: '#0b1016',
+              background: `linear-gradient(135deg, ${COLORS.logout} 0%, ${COLORS.logout}cc 100%)`,
               borderColor: COLORS.logout,
-              boxShadow: '0 6px 20px rgba(255,122,24,0.35)',
+              borderRadius: 12,
+              boxShadow: `0 8px 24px ${COLORS.logout}44, inset 0 1px 0 rgba(255,255,255,0.25)`,
             }}
             onMouseOver={(e) => {
-              e.currentTarget.style.background = '#FF8A3D'
-              e.currentTarget.style.borderColor = '#FF8A3D'
+              e.currentTarget.style.background = `linear-gradient(135deg, ${COLORS.logout} 0%, ${COLORS.logout}dd 100%)`
+              e.currentTarget.style.borderColor = COLORS.logout
             }}
             onMouseOut={(e) => {
-              e.currentTarget.style.background = COLORS.logout
+              e.currentTarget.style.background = `linear-gradient(135deg, ${COLORS.logout} 0%, ${COLORS.logout}cc 100%)`
               e.currentTarget.style.borderColor = COLORS.logout
             }}
           >
-            {!collapsed && 'Logout'}
+            {!collapsed && 'Salir'}
           </Button>
         </div>
       </Sider>
@@ -297,22 +326,48 @@ export default function AdminLayout() {
           }}
         >
           {/* Estrellas sutiles en el header */}
-          <StarsHeader />
-          {React.createElement(
-            collapsed ? MenuUnfoldOutlined : MenuFoldOutlined,
-            { style: { color: COLORS.textSoft, fontSize: 18, zIndex: 1 }, onClick: toggle }
-          )}
+          <StarsHeader COLORS={COLORS} />
+          <div style={{ display: 'flex', alignItems: 'center', width: '100%', position: 'relative', zIndex: 1 }}>
+            {React.createElement(
+              collapsed ? MenuUnfoldOutlined : MenuFoldOutlined,
+              { style: { color: COLORS.textSoft, fontSize: 18 }, onClick: toggle }
+            )}
+            <div style={{ marginLeft: 'auto' }} />
+            <Space size={12}>
+              <Segmented
+                size="small"
+                options={[{ label: 'Light', value: 'light' }, { label: 'Chill', value: 'chill' }]}
+                value={themeKey}
+                onChange={(v) => setThemeKey(v)}
+              />
+            </Space>
+          </div>
         </Header>
 
         <Content
           style={{
-            padding: 24,
+            padding: '16px clamp(12px, 3vw, 24px)',
             background: 'transparent',
             minHeight: '100%',
-            minWidth: `calc(100vw - ${currentSidebarWidth}px)`, // <<< clave para que no se meta bajo el Sider
             overflow: 'auto',
           }}
         >
+          {/* Responsive tweaks */}
+          <style>{`
+            @media (max-width: 1366px) {
+              .admin-card { padding: 16px !important; }
+            }
+            .admin-card .ant-btn {
+              border-radius: 10px;
+              box-shadow: 0 6px 18px rgba(17,24,39,0.08);
+              transition: all .15s ease;
+            }
+            .admin-card .ant-btn:hover:not([disabled]) {
+              transform: translateY(-1px);
+              box-shadow: 0 10px 26px rgba(17,24,39,0.12);
+            }
+          `}</style>
+          <AdminThemeContext.Provider value={{ themeKey, setThemeKey, COLORS }}>
           <div
             style={{
               background: COLORS.cardBg,
@@ -323,10 +378,12 @@ export default function AdminLayout() {
               boxShadow: '0 10px 30px rgba(2, 6, 23, 0.08)',
               color: COLORS.cardText,
             }}
+            className="admin-card"
           >
             {/* Sug: si usas AntD Table, agrega scroll x/y según columnas para evitar overflows */}
             <Outlet />
           </div>
+          </AdminThemeContext.Provider>
         </Content>
       </Layout>
     </>

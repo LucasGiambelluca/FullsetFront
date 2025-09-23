@@ -1,61 +1,256 @@
+// src/pages/MainPage.jsx
 import { useEffect, useMemo, useState } from "react";
-import { Layout, Row, Col, Card, Typography, Divider, Pagination, Spin, Empty, Button } from "antd";
-import { useNavigate } from "react-router-dom";
-import Header from "../components/Header";
-import ShopFooter from "../components/ShopFooter";
+import { Row, Col, Card, Typography, Divider, Pagination, Spin, Empty, Button } from "antd";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import {
+  CreditCardOutlined,
+  ThunderboltOutlined,
+  TruckOutlined,
+  MessageOutlined,
+} from "@ant-design/icons";
 import BannerCarousel from "../components/BannerCarrousel";
+import { API_BASE, API_HOST, SITES } from "../config";
 
-const { Content } = Layout;
-const { Title } = Typography;
+const { Title, Text } = Typography;
 
-const API_BASE = "https://fullset.store/api";
-const API_HOST = API_BASE.replace(/\/api$/, "");
-const SITES = ["elpatron", "touche", "manual"];
+// API_BASE, API_HOST y SITES vienen de config
 
 /* -------- helpers -------- */
 function getAssetUrl(p) {
   if (!p) return "";
   let s = String(p).replace(/\\/g, "/").trim();
-  try { new URL(s); return s; } catch {}
-  if (s.startsWith("product_assets/")) s = s.slice("product_assets/".length);
+
+  try {
+    new URL(s); // si ya es URL absoluta, la devolvemos
+    return s;
+  } catch {}
+
+  // 🔧 si empieza con product_assets => lo convertimos a /assets
+  if (s.startsWith("product_assets/")) {
+    s = s.replace(/^product_assets/, "assets");
+    return `${API_HOST}/${s}`;
+  }
+
   if (s.startsWith("/assets/")) return `${API_HOST}${s}`;
   if (s.startsWith("assets/")) return `${API_HOST}/${s}`;
+
   return `${API_HOST}/assets/${s.replace(/^\/+/, "")}`;
 }
 
-async function fetchPublished(site) {
-  const res = await fetch(`${API_BASE}/${site}/catalog?status=published`, { cache: "no-store" });
-  if (!res.ok) return [];
-  const data = await res.json();
-  const sorted = [...data].sort((a, b) => {
-    const A = a.updated_at ?? 0;
-    const B = b.updated_at ?? 0;
-    return (B || 0) - (A || 0) || (b.id || 0) - (a.id || 0);
-  });
-  // normalizamos stock como número
-  return sorted.map((p) => ({ ...p, provider: site, stock: Number(p.stock ?? 0) }));
+// Stock robusto: contempla distintos campos y strings numéricos
+function hasStock(p) {
+  const parse = (v) => {
+    if (v == null) return 0;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const candidates = [
+    p.stock,
+    p.quantity,
+    p.qty,
+    p.data?.stock,
+    p.data?.quantity,
+    p.data?.qty,
+    p.data?.inventory,
+    p.data?.stock_total,
+  ];
+  for (const c of candidates) {
+    if (parse(c) > 0) return true;
+  }
+  return false;
 }
 
-async function fetchPublishedCategories(site) {
-  const res = await fetch(`${API_BASE}/${site}/categories/with-published`, { cache: "no-store" });
-  if (!res.ok) return [];
-  const arr = await res.json();
-  return arr.map((c) => ({ ...c, provider: site }));
+// Timestamp robusto para ordenar “últimos ingresos”
+function pickTimestamp(p) {
+  const keys = [
+    'updated_at', 'created_at', 'first_seen', 'ingested_at',
+    'updatedAt', 'createdAt',
+  ];
+  for (const k of keys) {
+    const v = p?.[k] ?? p?.data?.[k];
+    if (!v) continue;
+    const t = Date.parse(v);
+    if (!Number.isNaN(t)) return t;
+  }
+  // fallback por id
+  return Number(p.id) || 0;
 }
 
-/* -------- card -------- */
+async function fetchPublishedAll() {
+  // 1) Intento agregado: endpoint agregado global
+  try {
+    const res = await fetch(`${API_BASE}/products?status=published`, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length) {
+        return data
+          .map((p) => ({ ...p, stock: Number(p.stock ?? 0) }))
+          .sort((a, b) => (pickTimestamp(b) || 0) - (pickTimestamp(a) || 0));
+      }
+    }
+  } catch {}
+
+  // 2) Fallback: merge por sitios específicos (elpatron, touche, relojesjean, manual)
+  const siteList = SITES.filter(Boolean);
+  const results = [];
+  await Promise.all(
+    siteList.map(async (site) => {
+      try {
+        const r = await fetch(`${API_BASE}/${site}/catalog?status=published`, { cache: "no-store" });
+        if (!r.ok) return;
+        const arr = await r.json();
+        if (Array.isArray(arr)) results.push(...arr);
+      } catch {}
+    })
+  );
+  const byId = new Map();
+  for (const p of results) {
+    const key = String(p.id ?? `${p.provider}-${p.slug || Math.random()}`);
+    if (!byId.has(key)) byId.set(key, { ...p, stock: Number(p.stock ?? 0) });
+  }
+  return Array.from(byId.values()).sort((a, b) => (pickTimestamp(b) || 0) - (pickTimestamp(a) || 0));
+}
+
+/* ===== Cards superpuestas ===== */
+function FloatingCards({ items }) {
+  const overlap = "clamp(36px, 6vw, 84px)";
+  const cardBase = {
+    background: "#e5e5e5",
+    borderRadius: 20,
+    boxShadow: "10px 10px 30px #bebebe, -10px -10px 30px #ffffff",
+    padding: 16,
+    display: "flex",
+    gap: 12,
+    alignItems: "center",
+    minHeight: 108,
+    transition: "all 0.2s ease",
+  };
+
+  return (
+    <div style={{ position: "relative", zIndex: 2, marginTop: `calc(-1 * ${overlap})` }}>
+      <div style={{ width: "80%", maxWidth: 1400, margin: "0 auto" }}>
+        {/* Mobile */}
+        <div
+          className="cards-mobile"
+          style={{
+            display: "grid",
+            gridAutoFlow: "column",
+            gridAutoColumns: "80%",
+            gap: 12,
+            overflowX: "auto",
+            paddingBottom: 6,
+            scrollbarWidth: "none",
+            msOverflowStyle: "none",
+          }}
+        >
+          {items.map((it, i) => (
+            <a
+              key={`m-${i}`}
+              href={it.href}
+              style={{ ...cardBase, textDecoration: "none", color: "#111" }}
+            >
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  display: "grid",
+                  placeItems: "center",
+                  background: it.tint || "#f2f5ff",
+                }}
+              >
+                {it.icon}
+              </div>
+              <div style={{ display: "grid" }}>
+                <Text style={{ fontWeight: 700 }}>{it.title}</Text>
+                {it.subtitle && (
+                  <Text style={{ color: "#667085", fontSize: 12 }}>{it.subtitle}</Text>
+                )}
+              </div>
+            </a>
+          ))}
+        </div>
+
+        {/* Desktop */}
+        <div
+          className="cards-desktop"
+          style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 12 }}
+        >
+          {items.map((it, i) => (
+            <a
+              key={`d-${i}`}
+              href={it.href}
+              style={{ ...cardBase, textDecoration: "none", color: "#111" }}
+            >
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 12,
+                  display: "grid",
+                  placeItems: "center",
+                  background: it.tint || "#f2f5ff",
+                }}
+              >
+                {it.icon}
+              </div>
+              <div style={{ display: "grid" }}>
+                <Text style={{ fontWeight: 700 }}>{it.title}</Text>
+                {it.subtitle && (
+                  <Text style={{ color: "#667085", fontSize: 12 }}>{it.subtitle}</Text>
+                )}
+              </div>
+            </a>
+          ))}
+        </div>
+      </div>
+
+      <style>
+        {`
+        @media (max-width: 767px) { .cards-desktop { display: none !important; } }
+        @media (min-width: 768px) { .cards-mobile { display: none !important; } }
+        `}
+      </style>
+    </div>
+  );
+}
+
+/* -------- Card de producto -------- */
 function ProductCard({ product }) {
   const nav = useNavigate();
   const img = product?.data?.images?.[0] ? getAssetUrl(product.data.images[0]) : null;
+
   return (
     <Card
       hoverable
-      style={{ borderRadius: 12, background: "#fff" }}
+      style={{
+        borderRadius: 20,
+        background: "#e5e5e5",
+        boxShadow: "10px 10px 30px #bebebe, -10px -10px 30px #ffffff",
+        border: "none",
+        transition: "all 0.2s ease",
+      }}
       bodyStyle={{ padding: 12 }}
       cover={
-        <div style={{ width: "100%", aspectRatio: "1/1", overflow: "hidden", background: "#fff" }}>
+        <div
+          style={{
+            width: "100%",
+            aspectRatio: "1/1",
+            overflow: "hidden",
+            background: "#e5e5e5",
+          }}
+        >
           {img ? (
-            <img alt={product.name} src={img} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+            <img
+              alt={product.name}
+              src={img}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                objectPosition: "center",
+              }}
+            />
           ) : (
             <div
               style={{
@@ -73,22 +268,29 @@ function ProductCard({ product }) {
           )}
         </div>
       }
-      onClick={() => nav(`/producto/${product.provider}/${product.id}`)}
+      // 👇 solo pasamos el ID a la ruta
+      onClick={() => nav(`/producto/${product.id}`)}
     >
-      <div style={{ fontWeight: 700, marginBottom: 4, lineHeight: 1.25, textTransform: "uppercase", letterSpacing: 0.3 }}>
+      <div
+        style={{
+          fontWeight: 700,
+          marginBottom: 4,
+          lineHeight: 1.25,
+          textTransform: "uppercase",
+          letterSpacing: 0.3,
+        }}
+      >
         {product.name}
       </div>
     </Card>
   );
 }
 
+/* -------- Main Page -------- */
 export default function MainPage() {
-  const [categories, setCategories] = useState([]);
+  const { q } = useOutletContext(); // viene de AppLayout
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [q, setQ] = useState("");
-
-  // control de "ver más" en últimos ingresos
   const [showAllLatest, setShowAllLatest] = useState(false);
 
   const container = { width: "80%", maxWidth: 1400, margin: "0 auto" };
@@ -97,157 +299,203 @@ export default function MainPage() {
     (async () => {
       setLoading(true);
       try {
-        const [allProductsPerSite, allCatsPerSite] = await Promise.all([
-          Promise.all(SITES.map(fetchPublished)),
-          Promise.all(SITES.map(fetchPublishedCategories)),
-        ]);
-        const mergedProducts = allProductsPerSite.flat();
+        const mergedProducts = await fetchPublishedAll();
         mergedProducts.sort((a, b) => {
           const A = a.updated_at ?? 0;
           const B = b.updated_at ?? 0;
           return (B || 0) - (A || 0) || (b.id || 0) - (a.id || 0);
         });
         setProducts(mergedProducts);
-        setCategories(allCatsPerSite.flat());
       } finally {
         setLoading(false);
       }
     })();
   }, []);
 
-  // Búsqueda (para el catálogo completo)
-  const filtered = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    if (!term) return products;
-    return products.filter(
-      (p) => (p.name || "").toLowerCase().includes(term) || (p.sku || "").toLowerCase().includes(term)
-    );
-  }, [products, q]);
+  // Filtros y paginación
+  // En Home NO filtramos por 'q' (el buscador navega a /buscar/:q).
+  const filtered = useMemo(() => products, [products]);
 
-  // Últimos ingresos: solo stock > 1, orden ya viene por updated_at desc en `products`
-  // (no lo atamos a la búsqueda para que siempre muestre los últimos ingresos globales)
-  const latestAll = useMemo(() => products.filter(p => Number(p.stock ?? 0) > 1), [products]);
-  const latestVisible = showAllLatest ? latestAll : latestAll.slice(0, 6);
+  const latestAll = useMemo(() => products.filter(hasStock), [products]);
+  const latestVisible = showAllLatest ? latestAll : latestAll.slice(0, 5);
 
-  // Paginación del catálogo completo
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);
   const total = filtered.length;
   const start = (page - 1) * pageSize;
   const paged = filtered.slice(start, start + pageSize);
 
+  const featureCards = useMemo(
+    () => [
+      {
+        title: "Comprá por WhatsApp",
+        subtitle: "Asesoría inmediata",
+        icon: <MessageOutlined />,
+        href: "https://wa.me/5492914717200",
+        tint: "#E7F5FF",
+      },
+      {
+        title: "Últimos ingresos",
+        subtitle: "Novedades",
+        icon: <ThunderboltOutlined />,
+        href: "#ultimos",
+        tint: "#F1EAFF",
+      },
+      {
+        title: "Los Más Vendidos",
+        subtitle: "Oportunidades",
+        icon: <ThunderboltOutlined />,
+        href: "#catalogo",
+        tint: "#FFF4EA",
+      },
+      {
+        title: "Medios de pago",
+        subtitle: "Transferencia / Efectivo",
+        icon: <CreditCardOutlined />,
+        href: "/contact",
+        tint: "#EAF7EE",
+      },
+      {
+        title: "Envíos locales",
+        subtitle: "Rápido y seguro",
+        icon: <TruckOutlined />,
+        href: "/envios",
+        tint: "#EEF2FF",
+      },
+    ],
+    []
+  );
+
   return (
-    <Layout style={{ minHeight: "100vh", background: "#ffffff" }}>
-      {/* Header reutilizable */}
-      <Header categories={categories} q={q} setQ={(v) => { setQ(v); setPage(1); }} />
-
-      <Content>
-        {/* --- Carrusel FULL WIDTH (ocupa 100vw) --- */}
+    <>
+      {/* HERO: banner + cards superpuestas */}
+      <section style={{ position: "relative" }}>
         <BannerCarousel fullWidth aspectRatio="21/9" />
+        <FloatingCards items={featureCards} />
+      </section>
 
-        {/* Contenido centrado (80%) */}
-        <div style={{ ...container, padding: "20px 0 40px" }}>
-          {/* Últimos ingresos (solo stock > 1) */}
-          <section style={{ marginBottom: 24 }}>
-            <Title level={4} style={{ marginBottom: 16, textAlign: "center", letterSpacing: 0.3 }}>
-              ÚLTIMOS INGRESOS
-            </Title>
-            {loading ? (
-              <Spin />
-            ) : latestAll.length ? (
-              <>
-                <Row gutter={[24, 32]}>
-                  {latestVisible.map((p) => (
-                    <Col
-                      key={`${p.provider}-${p.id}`}
-                      xs={24} sm={12} md={8} lg={8} xl={8} // 3 por fila a partir de md
-                    >
-                      <ProductCard product={p} />
-                    </Col>
-                  ))}
-                </Row>
-
-                {/* Botón Ver más / Ver menos (solo si hay más de 6) */}
-                {latestAll.length > 6 && (
-                  <div style={{ display: "flex", justifyContent: "center", marginTop: 20 }}>
-                    <Button
-                      type="primary"
-                      style={{ background: "#0C0C0C" }}
-                      onClick={() => setShowAllLatest((v) => !v)}
-                    >
-                      {showAllLatest ? "VER MENOS" : "VER MÁS"}
-                    </Button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <Empty description="Sin productos con stock disponible" />
-            )}
-          </section>
-
-          {/* CTA ver todos */}
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 28 }}>
-            <a
-              href="#catalogo"
-              style={{
-                background: "#0C0C0C",
-                color: "#fff",
-                padding: "10px 18px",
-                borderRadius: 2,
-                textDecoration: "none",
-                letterSpacing: 0.5,
-                fontWeight: 700,
-              }}
-            >
-              VER TODOS LOS PRODUCTOS
-            </a>
-          </div>
-
-          <Divider />
-
-          {/* Todo el catálogo (con búsqueda y paginado) */}
-          <section id="catalogo">
-            <Title level={4} style={{ marginBottom: 16, textAlign: "center", letterSpacing: 0.3 }}>
-              TODO EL CATÁLOGO
-            </Title>
-            {loading ? (
-              <Spin />
-            ) : paged.length ? (
-              <>
-                <Row gutter={[24, 32]}>
-                  {paged.map((p) => (
-                    <Col key={`${p.provider}-${p.id}`} xs={12} sm={8} md={6} lg={6} xl={6}>
-                      <ProductCard product={p} />
-                    </Col>
-                  ))}
-                </Row>
-                <div style={{ display: "flex", justifyContent: "center", marginTop: 20 }}>
-                  <Pagination
-                    current={page}
-                    pageSize={pageSize}
-                    total={total}
-                    showSizeChanger
-                    pageSizeOptions={["12", "24", "48"]}
-                    onChange={(p, ps) => {
-                      setPage(p);
-                      setPageSize(ps);
-                    }}
-                  />
+      {/* Contenido */}
+      <div style={{ ...container, padding: "20px 0 40px" }}>
+        {/* Últimos ingresos */}
+        <section id="ultimos" style={{ marginBottom: 24 }}>
+          <Title
+            level={4}
+            style={{ marginBottom: 16, textAlign: "center", letterSpacing: 0.3 }}
+          >
+            ÚLTIMOS INGRESOS
+          </Title>
+          {loading ? (
+            <Spin />
+          ) : latestAll.length ? (
+            <>
+              <Row gutter={[24, 32]}>
+                {latestVisible.map((p) => (
+                  <Col key={`${p.provider}-${p.id}`} xs={24} sm={12} md={8} lg={8} xl={8}>
+                    <ProductCard product={p} />
+                  </Col>
+                ))}
+              </Row>
+              {latestAll.length > 6 && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    marginTop: 20,
+                  }}
+                >
+                  <Button
+                    type="primary"
+                    style={{ background: "#0C0C0C" }}
+                    onClick={() => setShowAllLatest((v) => !v)}
+                  >
+                    {showAllLatest ? "VER MENOS" : "VER MÁS"}
+                  </Button>
                 </div>
-              </>
-            ) : (
-              <Empty description="Sin productos" />
-            )}
-          </section>
+              )}
+            </>
+          ) : (
+            <Empty description="Sin productos con stock disponible" />
+          )}
+        </section>
 
-          {/* Pie de contacto rápido */}
-          <div id="contacto" style={{ marginTop: 40, textAlign: "center", color: "#444" }}>
-            <small>Bahía Blanca · Envíos locales · WhatsApp: 291-000-0000</small>
-          </div>
+        {/* CTA ver todos */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            marginBottom: 28,
+          }}
+        >
+          <a
+            href="#catalogo"
+            style={{
+              background: "#0C0C0C",
+              color: "#fff",
+              padding: "10px 18px",
+              borderRadius: 2,
+              textDecoration: "none",
+              letterSpacing: 0.5,
+              fontWeight: 700,
+            }}
+          >
+            VER TODOS LOS PRODUCTOS
+          </a>
         </div>
-      </Content>
 
-      <ShopFooter />
-    </Layout>
+        <Divider />
+
+        {/* Todo el catálogo */}
+        <section id="catalogo">
+          <Title
+            level={4}
+            style={{ marginBottom: 16, textAlign: "center", letterSpacing: 0.3 }}
+          >
+            TODO EL CATÁLOGO
+          </Title>
+          {loading ? (
+            <Spin />
+          ) : paged.length ? (
+            <>
+              <Row gutter={[24, 32]}>
+                {paged.map((p) => (
+                  <Col key={`${p.provider}-${p.id}`} xs={12} sm={8} md={6} lg={6} xl={6}>
+                    <ProductCard product={p} />
+                  </Col>
+                ))}
+              </Row>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "center",
+                  marginTop: 20,
+                }}
+              >
+                <Pagination
+                  current={page}
+                  pageSize={pageSize}
+                  total={total}
+                  showSizeChanger
+                  pageSizeOptions={["12", "24", "48"]}
+                  onChange={(p, ps) => {
+                    setPage(p);
+                    setPageSize(ps);
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            <Empty description="Sin productos" />
+          )}
+        </section>
+
+        {/* Footer rápido */}
+        <div
+          id="contacto"
+          style={{ marginTop: 40, textAlign: "center", color: "#444" }}
+        >
+          <small>Bahía Blanca · Envíos locales · WhatsApp: 2914717200</small>
+        </div>
+      </div>
+    </>
   );
 }

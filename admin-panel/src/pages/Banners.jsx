@@ -22,9 +22,8 @@ import {
   DeleteOutlined,
   PictureOutlined,
 } from "@ant-design/icons";
+import { API_BASE, API_HOST } from "../config";
 
-const API_BASE = "https://fullset.store/api";
-const API_HOST = API_BASE.replace(/\/api$/, "");
 const BANNERS_UPLOAD_ENDPOINT = `${API_BASE}/banners/upload`;
 
 /* =========================

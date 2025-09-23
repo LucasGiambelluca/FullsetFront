@@ -1,13 +1,15 @@
 // src/components/ScrapedProductsManager.jsx
 import React, { useState, useEffect, useMemo } from 'react';
+import { API_BASE, API_HOST } from '../config';
+import { Input, Tabs } from 'antd';
 
 const AVAILABLE_SITES = [
   { label: 'El Patrón', value: 'elpatron' },
   { label: 'Touche',    value: 'touche' },
+  { label: 'Relojes Jean', value: 'relojesjean' },
 ];
 
-const API_BASE = 'https://fullset.store';
-
+// API_BASE proviene de config (incluye /api)
 // ===== Paleta y helpers de estilo =====
 const UI = {
   bgPage: '#eef2f9',
@@ -52,6 +54,41 @@ const SmallButton = ({ variant='neutral', style={}, disabled=false, ...props }) 
   />
 );
 
+// ========= helpers búsqueda / "nuevo" =========
+const normalize = (s='') =>
+  s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
+
+const matches = (p, q) => {
+  if (!q) return true;
+  const hay = normalize(
+    [p?.data?.nombre, p?.sku, p?.category, p?.data?.descripcion].filter(Boolean).join(' ')
+  );
+  return q.split(/\s+/).every(t => hay.includes(t));
+};
+
+const NEW_DAYS = 7;
+const DAY_MS = 86400000;
+const CANDIDATE_DATE_KEYS = [
+  'created_at','scraped_at','captured_at','updated_at',
+  'createdAt','updatedAt','ingested_at'
+];
+
+const pickTimestamp = (p) => {
+  for (const k of CANDIDATE_DATE_KEYS) {
+    const v = p?.[k] ?? p?.data?.[k];
+    if (!v) continue;
+    const t = Date.parse(v);
+    if (!Number.isNaN(t)) return t;
+  }
+  return null;
+};
+
+const isNewItem = (p) => {
+  const ts = pickTimestamp(p);
+  if (!ts) return false;
+  return (Date.now() - ts) <= (NEW_DAYS * DAY_MS);
+};
+
 // ====================================================================
 
 const ScrapedProductsManager = () => {
@@ -63,30 +100,32 @@ const ScrapedProductsManager = () => {
   const [modal, setModal] = useState({ open: false, product: null, mode: 'view' });
   const [editData, setEditData] = useState({});
 
-  // Nuevo: modal de confirmación de publicación
+  // Publicación
   const [publishModal, setPublishModal] = useState({
-    open: false,
-    product: null,
-    loading: false,
-    error: null,
-    ok: null, // mensaje rápido de éxito
+    open: false, product: null, loading: false, error: null, ok: null,
   });
+
+  // NUEVO: búsqueda y pestañas
+  const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('__all__');
 
   useEffect(() => {
     loadProducts();
     setModal({ open: false, product: null, mode: 'view' });
     setEditData({});
     setPublishModal({ open: false, product: null, loading: false, error: null, ok: null });
+    setQuery('');
+    setActiveTab('__all__');
   }, [site]);
 
   const loadProducts = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/${site}/scraped-products`);
+      const res = await fetch(`${API_BASE}/${site}/scraped-products`);
       if (!res.ok) throw new Error(`Error ${res.status}: ${res.statusText}`);
       const data = await res.json();
-      setProducts(data);
+      setProducts(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
       setError(err.message || 'Error desconocido');
@@ -122,7 +161,7 @@ const ScrapedProductsManager = () => {
     closeModal();
   };
 
-  // ===== Publicación con popup (sin refrescar lista) =====
+  // Publicación con popup
   const askPublish = (product) => {
     setPublishModal({ open: true, product, loading: false, error: null, ok: null });
   };
@@ -130,12 +169,10 @@ const ScrapedProductsManager = () => {
   const confirmPublish = async () => {
     const prod = publishModal.product;
     if (!prod) return;
-
     setPublishModal(pm => ({ ...pm, loading: true, error: null, ok: null }));
     try {
-      const res = await fetch(`${API_BASE}/api/${site}/catalog/publish/${prod.id}`, { method: 'POST' });
+      const res = await fetch(`${API_BASE}/${site}/catalog/publish/${prod.id}`, { method: 'POST' });
       if (!res.ok) throw new Error(`Error ${res.status}`);
-      // Update optimista: marcamos el item como publicado localmente (sin refetch)
       setProducts(prev =>
         prev.map(p =>
           p.id === prod.id
@@ -144,7 +181,6 @@ const ScrapedProductsManager = () => {
         )
       );
       setPublishModal(pm => ({ ...pm, loading: false, ok: 'Publicado con éxito.' }));
-      // cerrar automático después de un toque
       setTimeout(() => {
         setPublishModal({ open: false, product: null, loading: false, error: null, ok: null });
       }, 900);
@@ -161,7 +197,7 @@ const ScrapedProductsManager = () => {
   const getAssetUrl = (localPath) => {
     let p = (localPath || '').replace(/\\/g, '/');
     if (p.startsWith('product_assets/')) p = p.slice('product_assets/'.length);
-    return `${API_BASE}/assets/${p}`;
+    return `${API_HOST}/assets/${p}`;
   };
 
   // ===== estilos memorizados =====
@@ -181,6 +217,13 @@ const ScrapedProductsManager = () => {
       padding: '6px 10px',
       background: '#fff',
       color: UI.cardText,
+    },
+    search: {
+      border: `1px solid ${UI.cardBorder}`,
+      borderRadius: 10,
+      padding: '6px 10px',
+      background: '#fff',
+      minWidth: 260,
     },
     tableWrap: {
       overflowX: 'auto',
@@ -218,7 +261,7 @@ const ScrapedProductsManager = () => {
       border: '1px solid rgba(255,255,255,0.12)',
       fontWeight: 700,
     },
-    badge: {
+    badgePublished: {
       display: 'inline-block',
       fontSize: 12,
       padding: '2px 8px',
@@ -226,6 +269,16 @@ const ScrapedProductsManager = () => {
       background: UI.ok.bg,
       color: UI.ok.text,
       border: `1px solid ${UI.ok.border}`,
+      marginLeft: 8,
+    },
+    badgeNew: {
+      display: 'inline-block',
+      fontSize: 11,
+      padding: '2px 8px',
+      borderRadius: 999,
+      background: '#FEF3C7', /* amber-100 */
+      color: '#92400E',      /* amber-800 */
+      border: '1px solid #F59E0B', /* amber-500 */
       marginLeft: 8,
     },
     input: {
@@ -237,6 +290,37 @@ const ScrapedProductsManager = () => {
       border: `1px solid ${UI.cardBorder}`
     }
   }), []);
+
+  // ===== derivar categorías, filtrar por pestaña y buscar =====
+  const categories = useMemo(() => {
+    const counts = new Map();
+    for (const p of products) {
+      const c = (p.category || 'Sin categoría').trim();
+      counts.set(c, (counts.get(c) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a,b) => a.name.localeCompare(b.name));
+  }, [products]);
+
+  const normQ = useMemo(() => normalize(query), [query]);
+
+  const filtered = useMemo(() => {
+    return products.filter(p => {
+      if (activeTab !== '__all__' && (p.category || 'Sin categoría') !== activeTab) return false;
+      return matches(p, normQ);
+    });
+  }, [products, activeTab, normQ]);
+
+  // ===== Tabs data =====
+  const tabItems = useMemo(() => {
+    const allCount = products.length;
+    const items = [
+      { key: '__all__', label: `Todas (${allCount})` },
+      ...categories.map(c => ({ key: c.name, label: `${c.name} (${c.count})` })),
+    ];
+    return items;
+  }, [products.length, categories]);
 
   return (
     <div style={styles.wrapper}>
@@ -251,8 +335,8 @@ const ScrapedProductsManager = () => {
       <div style={styles.card}>
         <h2 style={{ marginTop: 0, marginBottom: 8 }}>Gestión de Productos Scrapeados</h2>
 
-        {/* Selector de sitio y acciones */}
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
+        {/* Selector de sitio, acciones y buscador */}
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
           <label htmlFor="site-select" style={{ color: UI.cardText, fontWeight: 600 }}>Selecciona sitio:</label>
           <select
             id="site-select"
@@ -268,6 +352,26 @@ const ScrapedProductsManager = () => {
           <SmallButton variant="neutral" onClick={loadProducts}>
             Refrescar lista
           </SmallButton>
+
+          <div style={{ marginLeft: 'auto' }} />
+
+          <Input.Search
+            allowClear
+            placeholder="Buscar por nombre / SKU / categoría…"
+            onChange={(e)=> setQuery(e.target.value)}
+            onSearch={(v)=> setQuery(v)}
+            style={styles.search}
+          />
+        </div>
+
+        {/* Pestañas por categoría */}
+        <div style={{ marginBottom: 12 }}>
+          <Tabs
+            items={tabItems}
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            tabBarGutter={12}
+          />
         </div>
 
         {/* Estado de carga o error */}
@@ -276,9 +380,9 @@ const ScrapedProductsManager = () => {
 
         {/* Tabla de productos */}
         {!loading && !error && (
-          products.length === 0 ? (
+          filtered.length === 0 ? (
             <p style={{ color: UI.cardSubtle }}>
-              No hay productos scrapeados para <strong>{site}</strong>.
+              No hay productos para <strong>{site}</strong> con esos filtros.
             </p>
           ) : (
             <div style={styles.tableWrap}>
@@ -291,14 +395,17 @@ const ScrapedProductsManager = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p) => (
+                  {filtered.map((p) => (
                     <tr key={p.id}>
                       <td style={styles.td}>{p.id}</td>
                       <td style={styles.td}>{p.sku}</td>
-                      <td style={styles.td}>{p.category}</td>
+                      <td style={styles.td}>{p.category || 'Sin categoría'}</td>
                       <td style={styles.td}>
-                        {p.data?.nombre}
-                        {p._publishedAt && <span style={styles.badge}>Publicado</span>}
+                        <div style={{ display:'inline-flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
+                          <span>{p.data?.nombre}</span>
+                          {isNewItem(p) && <span style={styles.badgeNew}>NEW</span>}
+                          {p._publishedAt && <span style={styles.badgePublished}>Publicado</span>}
+                        </div>
                       </td>
                       <td style={styles.td}>
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -336,7 +443,7 @@ const ScrapedProductsManager = () => {
             {modal.mode === 'view' ? (
               <>
                 <p><strong>SKU:</strong> {modal.product.sku}</p>
-                <p><strong>Categoría:</strong> {modal.product.category}</p>
+                <p><strong>Categoría:</strong> {modal.product.category || 'Sin categoría'}</p>
                 <p><strong>Descripción:</strong></p>
                 <p style={{ color: UI.cardSubtle }}>{modal.product.data.descripcion}</p>
                 <p><strong>Imágenes:</strong></p>

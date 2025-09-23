@@ -1,0 +1,4 @@
+.neumorphic:active {
+  box-shadow: inset 10px 10px 30px #bebebe, inset -10px -10px 30px #ffffff !important;
+}
+
